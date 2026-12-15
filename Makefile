@@ -16,6 +16,10 @@
 #   make rotate   Screen Rotation: pocket_rotate's scaler slot through
 #                 pocket_video's end-of-line word and its turned D-pad, for
 #                 every game kind, setting and controller (sim/pocket)
+#   make inputs   the players' controls: pocket_inputs against 1.0.2's words
+#                 at R on every clock, and against the Rapid Shot setting
+#                 in all four modes, random keys and vblanks, three players
+#                 (sim/pocket)
 #   make anz      the Analogizer: the harness with pocket_analogizer on the
 #                 board's raster (sim/batsugun/build.sh --anz,
 #                 build/obj_anz/tb_batsugun), then
@@ -59,7 +63,7 @@ FEED      ?= build/mame/dogyuun_v25_feed.txt
 CLOCKS    ?= 600000000
 CEN       ?= 25
 
-.PHONY: lint v25 sim rotate anz clean
+.PHONY: lint v25 sim rotate inputs anz clean
 lint:
 	@test -d third_party/fx68k || { echo "run tools/bootstrap.sh first"; exit 1; }
 	$(VERILATOR) $(VFLAGS) $(DEFINES) --top-module dogyuun_game $(BOARD) $(THIRD)
@@ -91,9 +95,16 @@ rotate:
 	    { grep -m10 -E 'Error|Warning' build/rotate_build.log; exit 1; }
 	build/obj_rotate/tb_rotate
 
+inputs:
+	$(VERILATOR) --binary --timing -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL \
+	    -Wno-BLKSEQ -Wno-PROCASSINIT --Mdir build/obj_inputs --top-module tb_inputs -o tb_inputs \
+	    sim/pocket/tb_inputs.sv pocket/src/fpga/core/pocket_inputs.sv > build/inputs_build.log 2>&1 || \
+	    { grep -m10 -E 'Error|Warning' build/inputs_build.log; exit 1; }
+	build/obj_inputs/tb_inputs
+
 anz:
 	sim/batsugun/build.sh --anz > build/anz_build.log 2>&1 || { grep -m5 Error build/anz_build.log; exit 1; }
 	python3 -I tools/pocket/check_analogizer.py
 
 clean:
-	rm -rf obj_dir build/tmp build/v25 build/obj_batsugun build/obj_rotate build/obj_anz
+	rm -rf obj_dir build/tmp build/v25 build/obj_batsugun build/obj_rotate build/obj_inputs build/obj_anz
