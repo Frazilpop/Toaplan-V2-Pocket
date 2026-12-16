@@ -20,6 +20,10 @@
 #                 at R on every clock, and against the Rapid Shot setting
 #                 in all four modes, random keys and vblanks, three players
 #                 (sim/pocket)
+#   make mix      the sound mixer's per-game level: dogyuun_sound_mixer
+#                 against 1.0.2's (from git, bb7e54b) at 256 sample for
+#                 sample, and against a model at every level 0-511
+#                 (sim/sound)
 #   make anz      the Analogizer: the harness with pocket_analogizer on the
 #                 board's raster (sim/batsugun/build.sh --anz,
 #                 build/obj_anz/tb_batsugun), then
@@ -63,7 +67,7 @@ FEED      ?= build/mame/dogyuun_v25_feed.txt
 CLOCKS    ?= 600000000
 CEN       ?= 25
 
-.PHONY: lint v25 sim rotate inputs anz clean
+.PHONY: lint v25 sim rotate inputs mix anz clean
 lint:
 	@test -d third_party/fx68k || { echo "run tools/bootstrap.sh first"; exit 1; }
 	$(VERILATOR) $(VFLAGS) $(DEFINES) --top-module dogyuun_game $(BOARD) $(THIRD)
@@ -102,9 +106,23 @@ inputs:
 	    { grep -m10 -E 'Error|Warning' build/inputs_build.log; exit 1; }
 	build/obj_inputs/tb_inputs
 
+MIX_REF := build/mix/dogyuun_sound_mixer_ref.sv
+
+$(MIX_REF):
+	mkdir -p build/mix
+	git show bb7e54b:rtl/sound/dogyuun_sound_mixer.sv | \
+	    sed -e 's/^module dogyuun_sound_mixer /module dogyuun_sound_mixer_ref /' > $@
+
+mix: $(MIX_REF)
+	$(VERILATOR) --binary --timing -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL \
+	    -Wno-BLKSEQ -Wno-PROCASSINIT --Mdir build/obj_mix --top-module tb_mix -o tb_mix \
+	    sim/sound/tb_mix.sv rtl/sound/dogyuun_sound_mixer.sv $(MIX_REF) > build/mix/build.log 2>&1 || \
+	    { grep -m10 -E 'Error|Warning' build/mix/build.log; exit 1; }
+	build/obj_mix/tb_mix
+
 anz:
 	sim/batsugun/build.sh --anz > build/anz_build.log 2>&1 || { grep -m5 Error build/anz_build.log; exit 1; }
 	python3 -I tools/pocket/check_analogizer.py
 
 clean:
-	rm -rf obj_dir build/tmp build/v25 build/obj_batsugun build/obj_rotate build/obj_inputs build/obj_anz
+	rm -rf obj_dir build/tmp build/v25 build/obj_batsugun build/obj_rotate build/obj_inputs build/obj_mix build/mix build/obj_anz

@@ -51,6 +51,7 @@ module tb_batsugun (
     input              test_n,
     input              pause_n,
     input      [31:0]  dipsw,
+    input              snd_balanced,   // the Volume setting: 0 MAME, 1 Balanced
     // the 93C46's words, as the Pocket's save slot reaches them
     input      [5:0]   nv_addr,
     input      [15:0]  nv_din,
@@ -203,6 +204,7 @@ dogyuun_game #(.AW(AW)) u_game (
     .sample     (sample),
     .snd_en     (6'h3f),
     .snd_vol    (8'hff),
+    .snd_balanced(snd_balanced),
     .snd_vu     (),
     .snd_peak   (),
     .gfx_en     (4'hf),

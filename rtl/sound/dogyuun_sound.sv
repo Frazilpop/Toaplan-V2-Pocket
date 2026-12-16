@@ -48,6 +48,7 @@ module dogyuun_sound #(
     input      [7:0]            port_1,
     input                       ym_enable,
     input                       oki_enable,
+    input      [8:0]            level,
     input                       pause,
 
     output     [14:0]           shared_addr,
@@ -417,6 +418,7 @@ dogyuun_sound_mixer u_mixer (
     .ym_enable  (ym_enable),
     .oki_enable (oki_enable),
     .oki_ready  (oki_ready),
+    .level      (level),
     .mono       (mixed_mono)
 );
 

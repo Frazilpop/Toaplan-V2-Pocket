@@ -431,6 +431,11 @@ wire [31:0] cmd_bridge_rd_data;
 //                      0 R, 1 X, 2 R and X, 3 Off. On X, X is no longer
 //                      button 3. Kept between sessions (persist), read
 //                      back for APF.
+//   0xF1000020 [0]     Volume: 0 MAME, the board's mix as MAME has it; 1
+//                      Balanced, a level a game before the mix's clamp,
+//                      each near Grind Stormer's loudness (dogyuun_game's
+//                      snd_level). Kept between sessions (persist), read
+//                      back for APF.
 //
 // Both actions are chosen with the Pocket's menu open, while the game is
 // paused; a reset is complete long before the menu closes, and the game
@@ -444,6 +449,7 @@ wire [31:0] nv_bridge_rd;
 reg         diag_74  = 1'b0;
 reg  [1:0]  rot_74   = 2'd0;
 reg  [1:0]  rapid_74 = 2'd0;
+reg         vol_74   = 1'b0;
 reg  [16:0] hrst_cnt = 17'd0;               //   1 ms at 74.25 MHz = 74,250
 wire        hrst_74  = (hrst_cnt != 17'd0);
 wire [31:0] opt_wr   = bridge_wr_data & OPT_MENU;
@@ -461,6 +467,7 @@ always @(posedge clk_74a) begin
         32'hF1000014: diag_74  <= bridge_wr_data[0];
         32'hF1000018: rot_74   <= bridge_wr_data[1:0];
         32'hF100001C: rapid_74 <= bridge_wr_data[1:0];
+        32'hF1000020: vol_74   <= bridge_wr_data[0];
         default: ;
         endcase
     end
@@ -472,6 +479,7 @@ always @(posedge clk_74a) begin
     32'hF1000014: bridge_rd_data <= {31'd0, diag_74};
     32'hF1000018: bridge_rd_data <= {30'd0, rot_74};
     32'hF100001C: bridge_rd_data <= {30'd0, rapid_74};
+    32'hF1000020: bridge_rd_data <= {31'd0, vol_74};
     32'h2???????: bridge_rd_data <= nv_bridge_rd;
     32'hF8??????: bridge_rd_data <= cmd_bridge_rd_data;
     default:      bridge_rd_data <= 32'd0;
@@ -640,13 +648,13 @@ core_bridge_cmd icb (
 );
 
 // ===================================================== settings -> 94.5 MHz
-wire        opt_test, host_rst, diag_opt;
+wire        opt_test, host_rst, diag_opt, vol_sys;
 wire [1:0]  rot_sys, rapid_sys;
 
-pocket_sync_bus #(.W(7), .INIT(7'b0000000)) s_cfgsys (
+pocket_sync_bus #(.W(8), .INIT(8'b00000000)) s_cfgsys (
     .clk (clk_sys),
-    .d   ({rapid_74,  rot_74,  opt_74[0], hrst_74,  diag_74}),
-    .q   ({rapid_sys, rot_sys, opt_test,  host_rst, diag_opt})
+    .d   ({vol_74,  rapid_74,  rot_74,  opt_74[0], hrst_74,  diag_74}),
+    .q   ({vol_sys, rapid_sys, rot_sys, opt_test,  host_rst, diag_opt})
 );
 
 // DSWA, DSWB, JMPR as the board takes them: XORed into the header's
@@ -864,6 +872,7 @@ dogyuun_game #(.AW(AW)) u_game (
     .sample     (),
     .snd_en     (6'h3f),
     .snd_vol    (8'hff),
+    .snd_balanced(vol_sys),          // the Volume setting
     .snd_vu     (),
     .snd_peak   (),
     .gfx_en     (4'hf),

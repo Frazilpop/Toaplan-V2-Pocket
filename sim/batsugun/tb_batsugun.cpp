@@ -15,6 +15,8 @@
 //                          108, PT 138, ...), "# reset 0/1", "# frame N"
 //     --wav FILE           the board's mono output at its sample rate
 //                          (YM2151 rate, 3.375 MHz / 64), 16-bit
+//     --balanced           the Volume setting at Balanced: each game's level
+//                          (default MAME's, the board's mix as MAME has it)
 //     --stream             stream the whole image through the loader (default:
 //                          the header and the audiocpu region through the
 //                          loader, the other regions written straight into
@@ -137,7 +139,7 @@ int main(int argc, char** argv) {
                *nv_in_path = nullptr, *nv_out_path = nullptr;
     int save_every = 100;
     long trace_count = 0;
-    bool data_only = false, stream = false;
+    bool data_only = false, stream = false, balanced = false;
 #ifdef ANALOGIZER
     const char* anz_file = nullptr;
     int anz_raw = -1;
@@ -166,6 +168,7 @@ int main(int argc, char** argv) {
         else if (a == "--v25-trace") v25_path = next();
         else if (a == "--wav") wav_path = next();
         else if (a == "--stream") stream = true;
+        else if (a == "--balanced") balanced = true;
         else if (a == "--inputs") inputs_path = next();
         else if (a == "--events") events_path = next();
         else if (a == "--save") save_path = next();
@@ -207,6 +210,7 @@ int main(int argc, char** argv) {
     t->joy1_n = 0x7f; t->joy2_n = 0x7f; t->joy3_n = 0x7f;
     t->nv_addr = 0; t->nv_din = 0; t->nv_we = 0; t->start_n = 0xf; t->coin_n = 0xf;
     t->service_n = 1; t->test_n = 1; t->pause_n = 1; t->dipsw = 0;
+    t->snd_balanced = balanced;
     t->sdram_dq = 0;
 #ifdef ANALOGIZER
     t->clk_anz = 0; t->anz_wr = 0; t->anz_data = 0;
@@ -464,6 +468,7 @@ int main(int argc, char** argv) {
         fprintf(stats, "frame,clocks,m68_cycles,v25_writes,v25_pc,deadline_miss,m68_wait_backlog_max,px_line_ready,px_color_nz,px_palette_nz,miss_lines,build_gp0_tile,build_gp0_obj,build_gp1_tile,build_gp1_obj\n");
         apply_inputs(0);
     }
+    t->snd_balanced = balanced;     // a --restore brings back the checkpoint's
 #ifdef ANALOGIZER
     // the inputs again, since a --restore brings back the checkpoint's;
     // analogizer.bin, as the bridge writes it, for a few clocks
