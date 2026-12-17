@@ -104,7 +104,7 @@ module dogyuun_game #(
     output             sample,
     input      [5:0]   snd_en,
     input      [7:0]   snd_vol,
-    input              snd_balanced,       // the Volume setting: 0 MAME, 1 Balanced
+    input              snd_balanced,       // the Volume setting: 1 Balanced, 0 Original
     output     [5:0]   snd_vu,
     output             snd_peak,
 
@@ -166,11 +166,11 @@ localparam [2:0] BOARD_TP023 = 3'd2;
 localparam [2:0] BOARD_TP026 = 3'd3;
 wire        tp026 = cfg_board == BOARD_TP026;
 // Each game's sound level in 256ths of MAME's mix: 256 (MAME's levels)
-// unless the Volume setting is Balanced. In play, MAME's mix measures Knuckle
+// when the Volume setting is Original. In play, MAME's mix measures Knuckle
 // Bash at -11.3 LUFS (and clipping), Batsugun -13.3, Grind Stormer and V-V
-// -16.9, FixEight -22.5; Balanced brings each to about -17 LUFS, Grind
-// Stormer's and V-V's own level, so none goes above its own peak. Dogyuun
-// keeps MAME's level.
+// -16.9, FixEight -22.5; Balanced, the setting's default, brings each to about
+// -17 LUFS, Grind Stormer's and V-V's own level, so none goes above its own
+// peak. Dogyuun keeps MAME's level.
 wire [8:0]  snd_level = !snd_balanced            ? 9'd256 :
                         cfg_board == BOARD_TP030 ? 9'd167 :   // -3.7 dB
                         cfg_board == BOARD_TP023 ? 9'd133 :   // -5.7 dB

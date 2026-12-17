@@ -51,7 +51,7 @@ module tb_batsugun (
     input              test_n,
     input              pause_n,
     input      [31:0]  dipsw,
-    input              snd_balanced,   // the Volume setting: 0 MAME, 1 Balanced
+    input              snd_balanced,   // the Volume setting: 1 Balanced, 0 Original
     // the 93C46's words, as the Pocket's save slot reaches them
     input      [5:0]   nv_addr,
     input      [15:0]  nv_din,

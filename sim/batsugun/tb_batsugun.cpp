@@ -16,7 +16,8 @@
 //     --wav FILE           the board's mono output at its sample rate
 //                          (YM2151 rate, 3.375 MHz / 64), 16-bit
 //     --balanced           the Volume setting at Balanced: each game's level
-//                          (default MAME's, the board's mix as MAME has it)
+//                          (without it Original, the board's mix as MAME has
+//                          it, so that the sound compares with MAME's)
 //     --stream             stream the whole image through the loader (default:
 //                          the header and the audiocpu region through the
 //                          loader, the other regions written straight into

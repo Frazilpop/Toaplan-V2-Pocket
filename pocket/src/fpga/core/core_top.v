@@ -431,11 +431,13 @@ wire [31:0] cmd_bridge_rd_data;
 //                      0 R, 1 X, 2 R and X, 3 Off. On X, X is no longer
 //                      button 3. Kept between sessions (persist), read
 //                      back for APF.
-//   0xF1000020 [0]     Volume: 0 MAME, the board's mix as MAME has it; 1
-//                      Balanced, a level a game before the mix's clamp,
-//                      each near Grind Stormer's loudness (dogyuun_game's
-//                      snd_level). Kept between sessions (persist), read
-//                      back for APF.
+//   0xF1000020 [0]     Volume: 0 Balanced, a level a game before the mix's
+//                      clamp, each near Grind Stormer's loudness
+//                      (dogyuun_game's snd_level); 1 Original, the board's
+//                      mix as MAME has it. Kept between sessions (persist),
+//                      read back for APF, which writes a setting at launch
+//                      only once it has been changed: so the register starts
+//                      at the default, 0.
 //
 // Both actions are chosen with the Pocket's menu open, while the game is
 // paused; a reset is complete long before the menu closes, and the game
@@ -872,7 +874,7 @@ dogyuun_game #(.AW(AW)) u_game (
     .sample     (),
     .snd_en     (6'h3f),
     .snd_vol    (8'hff),
-    .snd_balanced(vol_sys),          // the Volume setting
+    .snd_balanced(~vol_sys),         // the Volume setting: 1 is Original
     .snd_vu     (),
     .snd_peak   (),
     .gfx_en     (4'hf),
