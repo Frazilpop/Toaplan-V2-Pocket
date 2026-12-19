@@ -1,0 +1,28 @@
+<misterromdescription>
+	<name>Batsugun - Special Version</name>
+	<setname>batsugunsp</setname>
+	<year>1993</year>
+	<manufacturer>Toaplan</manufacturer>
+	<mameversion>0289</mameversion>
+	<!-- batsugunsp.rom, 0x6c1000 bytes; the md5 is the finished file's -->
+	<rom index="0" zip="batsugun.zip" md5="75cfa5d8779a9e74b773f5a1800804ee">
+		<part>54 50 56 32 01 00 02 00 03 02 00 40 00 24 F4 00 00 24 F4 00 00 09 3D 00 00 00 90 07 00 10 6C 00 00 10 00 00 00 00 08 00 00 00 00 00 00 00 00 00 00 10 08 00 00 00 40 00 00 10 48 00 00 00 20 00 00 10 68 00 00 00 04 00 00 00 00 00 00 00 00 00 62 61 74 73 75 67 75 6E 73 70</part>
+		<part repeat="0xa7">00</part>
+		<part>01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F 50 51 52 53 54 55 56 57 58 59 5A 5B 5C 5D 5E 5F 60 61 62 63 64 65 66 67 68 69 6A 6B 6C 6D 6E 6F 70 71 72 73 74 75 76 77 78 79 7A 7B 7C 7D 7E 7F 80 81 82 83 84 85 86 87 88 89 8A 8B 8C 8D 8E 8F 90 91 92 93 94 95 96 97 98 99 9A 9B 9C 9D 9E 9F A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 AA AB AC AD AE AF B0 B1 B2 B3 B4 B5 B6 B7 B8 B9 BA BB BC BD BE BF C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 CA CB CC CD CE CF D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 DA DB DC DD DE DF E0 E1 E2 E3 E4 E5 E6 E7 E8 E9 EA EB EC ED EE EF F0 F1 F2 F3 F4 F5 F6 F7 F8 F9 FA FB FC FD FE FF</part>
+		<part repeat="0xe00">00</part>
+		<part name="tp-030sp.u69" crc="8072a0cd"/>
+		<interleave output="32">
+			<part name="tp030_3l.bin" crc="3024b793" map="0012"/>
+			<part name="tp030_4l.bin" crc="fedb9861" map="1200"/>
+		</interleave>
+		<interleave output="32">
+			<part name="tp030_3h.bin" crc="ed75730b" map="0012"/>
+			<part name="tp030_4h.bin" crc="d482948b" map="1200"/>
+		</interleave>
+		<interleave output="32">
+			<part name="tp030_5.bin" crc="bcf5ba05" map="0012"/>
+			<part name="tp030_6.bin" crc="0666fecd" map="1200"/>
+		</interleave>
+		<part name="tp030_2.bin" crc="276146f5"/>
+	</rom>
+</misterromdescription>

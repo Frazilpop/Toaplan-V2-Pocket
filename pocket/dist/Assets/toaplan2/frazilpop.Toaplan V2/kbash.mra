@@ -1,0 +1,25 @@
+<misterromdescription>
+	<name>Knuckle Bash</name>
+	<setname>kbash</setname>
+	<year>1993</year>
+	<manufacturer>Toaplan / Atari</manufacturer>
+	<mameversion>0289</mameversion>
+	<!-- kbash.rom, 0x8c9000 bytes; the md5 is the finished file's -->
+	<rom index="0" zip="kbash.zip" md5="ce9f3f0b7823145328cd7c45bcab344d">
+		<part>54 50 56 32 01 02 01 01 00 02 01 10 00 24 F4 00 00 24 F4 00 40 42 0F 00 00 00 20 07 00 90 8C 00 00 10 00 00 00 00 08 00 00 10 08 00 00 80 00 00 00 90 08 00 00 00 80 00 00 00 00 00 00 00 00 00 00 90 88 00 00 00 04 00 00 00 00 00 00 00 00 00 6B 62 61 73 68</part>
+		<part repeat="0xab">00</part>
+		<part>1B 56 75 88 8C 06 58 72 83 86 36 1A 5F D3 8C E9 22 0F 03 2A EB 2A F9 0F A4 BD 75 F3 4F 53 8E FE 87 E8 B1 8D 36 B5 43 73 2A 5B F9 02 24 8A 03 80 86 8B D1 3E 8D 3E 58 FB C3 79 BD B7 8A E8 0F 81 B7 D0 8B EB FF B8 90 8B 5E A2 90 C1 AB B4 80 59 87 72 B5 BD B0 88 50 0F FE D2 C3 90 8A 90 F9 75 1A B3 74 0A 68 24 BB 90 75 47 FE 2C BE C3 88 D2 3E C1 8C 33 0F 4F 8B 90 B9 1E FF A2 3E 22 BE 57 81 3A F6 88 EB B1 89 8A 32 80 0F B1 48 C3 68 72 53 02 C0 02 E8 B4 74 BC 90 58 0A F3 75 C6 90 E8 26 50 FC 8C 06 B1 C3 D1 EB 83 A4 BF 26 4B 46 FE E2 89 B3 88 03 56 0F 38 BB 0C 90 0F 07 8A 8A 33 FE F9 B1 A0 45 36 22 5E 8A BE C6 EA 3C B2 1E E8 90 EB 55 F6 8A B0 5D C0 BB 8D F6 D0 D1 88 4D 90 51 51 74 BD 32 D1 C6 D2 53 C7 AB 36 50 E9 33 B3 2E 05 88 59 74 74 22 8E 8A 8A 36 08 0F 45 90 2E</part>
+		<part repeat="0xe00">00</part>
+		<part name="tp023_01.bin" crc="2965f81d"/>
+		<part name="tp023_02.bin" crc="4cd882a1"/>
+		<interleave output="32">
+			<part name="tp023_3.bin" crc="32ad508b" map="0012"/>
+			<part name="tp023_4.bin" crc="e493c077" map="1200"/>
+		</interleave>
+		<interleave output="32">
+			<part name="tp023_5.bin" crc="b84c90eb" map="0012"/>
+			<part name="tp023_6.bin" crc="9084b50a" map="1200"/>
+		</interleave>
+		<part name="tp023_7.bin" crc="3732318f"/>
+	</rom>
+</misterromdescription>
