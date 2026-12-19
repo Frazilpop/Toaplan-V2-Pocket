@@ -11,6 +11,7 @@
                 "id": 1,
                 "filename": "dogyuun.rom"
             }
-        ]
+        ],
+        "memory_writes": []
     }
 }

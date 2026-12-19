@@ -11,6 +11,7 @@
                 "id": 1,
                 "filename": "grindstma.rom"
             }
-        ]
+        ],
+        "memory_writes": []
     }
 }

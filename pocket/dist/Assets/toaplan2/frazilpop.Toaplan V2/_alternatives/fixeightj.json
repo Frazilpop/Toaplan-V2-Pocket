@@ -11,6 +11,7 @@
                 "id": 1,
                 "filename": "fixeightj.rom"
             }
-        ]
+        ],
+        "memory_writes": []
     }
 }

@@ -11,6 +11,7 @@
                 "id": 1,
                 "filename": "batsugun.rom"
             }
-        ]
+        ],
+        "memory_writes": []
     }
 }
