@@ -110,9 +110,9 @@ initial begin
     level = 9'd256;
     for (int i = 0; i < 200000; i++) one_sample(i % 50 >= 45, 1'b1);
     $display("level 256: %0d samples against 1.0.2's mixer, %0d clamped", checks, clipped);
-    // every level: the model (the board's own three first)
-    for (int l = -3; l < 512; l++) begin
-        level = l == -3 ? 9'd133 : l == -2 ? 9'd167 : l == -1 ? 9'd455 : 9'(l);
+    // every level: the model (the board's own four first)
+    for (int l = -4; l < 512; l++) begin
+        level = l == -4 ? 9'd149 : l == -3 ? 9'd133 : l == -2 ? 9'd150 : l == -1 ? 9'd455 : 9'(l);
         reset = 1'b1; repeat (3) @(negedge clk); reset = 1'b0;
         prev_model = 0;
         for (int i = 0; i < (l < 0 ? 100000 : 2000); i++) begin

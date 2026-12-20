@@ -167,12 +167,14 @@ localparam [2:0] BOARD_TP026 = 3'd3;
 wire        tp026 = cfg_board == BOARD_TP026;
 // Each game's sound level in 256ths of MAME's mix: 256 (MAME's levels)
 // when the Volume setting is Original. In play, MAME's mix measures Knuckle
-// Bash at -11.3 LUFS (and clipping), Batsugun -13.3, Grind Stormer and V-V
-// -16.9, FixEight -22.5; Balanced, the setting's default, brings each to about
-// -17 LUFS, Grind Stormer's and V-V's own level, so none goes above its own
-// peak. Dogyuun keeps MAME's level.
+// Bash at -11.4 LUFS and Dogyuun -12.3 (both clipping), Batsugun -13.5 with
+// its first shot and -11.3 powered up, Grind Stormer and V-V -16.9, FixEight
+// -22; Balanced, the setting's default, brings each to about -17 LUFS, Grind
+// Stormer's and V-V's own level, so none goes above its own peak. Batsugun's
+// is set between its two.
 wire [8:0]  snd_level = !snd_balanced            ? 9'd256 :
-                        cfg_board == BOARD_TP030 ? 9'd167 :   // -3.7 dB
+                        cfg_board == BOARD_TP030 ? 9'd150 :   // -4.6 dB
+                        cfg_board == BOARD_TP022 ? 9'd149 :   // -4.7 dB
                         cfg_board == BOARD_TP023 ? 9'd133 :   // -5.7 dB
                         cfg_board == BOARD_TP026 ? 9'd455 :   // +5.0 dB
                                                    9'd256;
