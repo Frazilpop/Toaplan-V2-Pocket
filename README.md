@@ -81,7 +81,7 @@ or you can use a tool like Pocket Updater.
 | D-pad | move |
 | A | shot (button 1) |
 | B | bomb (button 2) |
-| X | button 3 (Knuckle Bash) |
+| X | button 3 (Knuckle Bash), or rapid shot when the Rapid Shot setting is applied |
 | R | rapid shot – the same as quickly tapping the A button |
 | L | FixEight's test button, while Test Mode is on |
 | Select | insert coin |
@@ -93,11 +93,13 @@ FixEight takes up to three players. On the Analogue Dock, the second and
 third players are the Dock's controllers 2 and 3.
 
 The Pocket's own menu has the usual **Display Mode** and **Controls** entries. Under **Core
-Settings** there are four options:
+Settings** there are six options:
 
 - **Test Mode** – the arcade board's own test mode, with its input and sound checks. Turning it on restarts the game in test mode, and turning it off restarts it as normal. Batsugun, Dogyuun, Knuckle Bash and Grind Stormer take their settings (difficulty, lives etc) from switches on the board, which the core keeps at their defaults. FixEight keeps its settings in memory on the board instead: there Test Mode presses the board's test button, and L presses it again to step through the test screens to the menu where you set them. FixEight's settings are saved on the SD card.
 - **Reset Game**
 - **Screen Rotation** – Upright, Tate (left) or Tate (right). Tate shows the vertical games full size with the Pocket on its side. Knuckle Bash is a horizontal game and isn't turned.
+- **Rapid Shot** – which button fires the rapid shot: R (default), X, both R and X, or Off
+- **Volume** – Balanced (default) ensures each game plays at around the same volume. Original uses the arcade board's own level, which means some games are louder than others.
 - **Diagnostic overlay** – probably best to ignore this
 
 ## Analogizer

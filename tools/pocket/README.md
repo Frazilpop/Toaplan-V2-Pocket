@@ -155,8 +155,10 @@ The harness's other options are listed at the top of
 `sim/batsugun/tb_batsugun.cpp`: a plan of inputs a frame at a time
 (`--inputs`, coin, start, the buttons and the D-pad for three players), the
 V25's bus (`--v25-trace`), FixEight's EEPROM in and out (`--nv-in`,
-`--nv-out`), checkpoints (`--save`, `--restore`) and the whole image
-streamed through the loader (`--stream`).
+`--nv-out`), the Volume setting at Balanced (`--balanced`; without it the
+board's own mix, so that the sound compares with MAME's), checkpoints
+(`--save`, `--restore`) and the whole image streamed through the loader
+(`--stream`).
 
 The other benches:
 
@@ -165,6 +167,12 @@ The other benches:
   68000 hands it (`mame_toaplan2_v25_feed.lua`).
 - `make rotate` – Screen Rotation: the scaler setting and the turned D-pad for
   every game, setting and controller.
+- `make inputs` – the players' controls and the Rapid Shot setting: every
+  setting and three players against the controls as they were before the
+  setting, with random keys, turned D-pads and vblanks.
+- `make mix` – the sound mixer's Volume levels: at Original, sample for sample
+  the mixer as it was before the setting (taken from git), and every other
+  level against a model, the clamp included.
 - `make anz` – the Analogizer: the harness built with the Analogizer module on
   the board's picture (`sim/batsugun/build.sh --anz`), then
   `check_analogizer.py`, which reads the cartridge pins in every video mode
