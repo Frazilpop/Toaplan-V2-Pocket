@@ -13,7 +13,12 @@ j=$repo/rtl/jtframe
 # warnings; the script fails on an error or on any warning in the shell's
 # own files.
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
+# The Analogizer's scandoubler.v selects zero bits in a colour-depth branch
+# it never takes here, which Quartus passes over and Verilator refuses: the
+# lint reads a copy with the width held at one.
+anz=$(mktemp -d)
+trap 'rm -rf "$out" "$anz"' EXIT
+sed 's/ -:n\]/ -:(n>0?n:1)]/g' "$fpga/analogizer/scandoubler.v" > "$anz/scandoubler_lint.v"
 verilator --lint-only -Wall -Wno-fatal --top-module core_top \
   -Wno-DECLFILENAME -Wno-MULTITOP \
   -DJTFRAME_BUTTONS=3 -DJTFRAME_MCLK=48000000 \
@@ -32,6 +37,8 @@ verilator --lint-only -Wall -Wno-fatal --top-module core_top \
   "$tp/IKAOPM/src/IKAOPM.v" "$tp"/IKAOPM/src/IKAOPM_modules/*.v \
   "$fpga/core/pocket_sync.sv" "$fpga/core/pocket_rom_loader.sv" \
   "$fpga/core/pocket_video.sv" "$fpga/core/pocket_diag.sv" "$fpga/core/pocket_nvram.sv" \
+  "$fpga/core/pocket_rotate.sv" "$fpga/core/pocket_inputs.sv" "$fpga/core/pocket_analogizer.sv" \
+  $(ls "$fpga"/analogizer/*.v "$fpga"/analogizer/*.sv | grep -v scandoubler.v) "$anz/scandoubler_lint.v" \
   "$fpga/core/core_top.v" "$@" > "$out" 2>&1 || { cat "$out"; exit 1; }
 if grep -E "^%(Warning|Error)" "$out" | grep -E "pocket/src/fpga/core/(core_top|pocket_)"; then
     exit 1

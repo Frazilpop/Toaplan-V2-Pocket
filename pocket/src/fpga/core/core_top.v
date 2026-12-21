@@ -438,6 +438,17 @@ wire [31:0] cmd_bridge_rd_data;
 //                      read back for APF, which writes a setting at launch
 //                      only once it has been changed: so the register starts
 //                      at the default, 0.
+//   0xF1000024 [0]     Underscan (Docked): a black frame, one dot each side
+//                      and one line at the top, for CRTs through the Dock
+//                      (pocket_video, which takes it at the next frame); no
+//                      reset. Knuckle Bash only, the vertical games as they
+//                      are (pocket_rotate). It acts only with player 1
+//                      something other than the Pocket's own controls
+//                      (cont1_key[31:28] not 1), so in the Dock: APF tells a
+//                      core nothing of the Dock, and the Pocket's own screen,
+//                      which draws 320 x 240 at a whole 5 times (1600 x
+//                      1200), would scale 322 x 241 by 4.97 and blur it.
+//                      Kept between sessions (persist), read back for APF.
 //
 // Both actions are chosen with the Pocket's menu open, while the game is
 // paused; a reset is complete long before the menu closes, and the game
@@ -452,6 +463,7 @@ reg         diag_74  = 1'b0;
 reg  [1:0]  rot_74   = 2'd0;
 reg  [1:0]  rapid_74 = 2'd0;
 reg         vol_74   = 1'b0;
+reg         usc_74   = 1'b0;
 reg  [16:0] hrst_cnt = 17'd0;               //   1 ms at 74.25 MHz = 74,250
 wire        hrst_74  = (hrst_cnt != 17'd0);
 wire [31:0] opt_wr   = bridge_wr_data & OPT_MENU;
@@ -470,6 +482,7 @@ always @(posedge clk_74a) begin
         32'hF1000018: rot_74   <= bridge_wr_data[1:0];
         32'hF100001C: rapid_74 <= bridge_wr_data[1:0];
         32'hF1000020: vol_74   <= bridge_wr_data[0];
+        32'hF1000024: usc_74   <= bridge_wr_data[0];
         default: ;
         endcase
     end
@@ -482,6 +495,7 @@ always @(posedge clk_74a) begin
     32'hF1000018: bridge_rd_data <= {30'd0, rot_74};
     32'hF100001C: bridge_rd_data <= {30'd0, rapid_74};
     32'hF1000020: bridge_rd_data <= {31'd0, vol_74};
+    32'hF1000024: bridge_rd_data <= {31'd0, usc_74};
     32'h2???????: bridge_rd_data <= nv_bridge_rd;
     32'hF8??????: bridge_rd_data <= cmd_bridge_rd_data;
     default:      bridge_rd_data <= 32'd0;
@@ -650,13 +664,14 @@ core_bridge_cmd icb (
 );
 
 // ===================================================== settings -> 94.5 MHz
-wire        opt_test, host_rst, diag_opt, vol_sys;
+wire        usc_dock_74 = usc_74 & (cont1_key[31:28] != 4'd1);   // docked only
+wire        opt_test, host_rst, diag_opt, vol_sys, usc_sys;
 wire [1:0]  rot_sys, rapid_sys;
 
-pocket_sync_bus #(.W(8), .INIT(8'b00000000)) s_cfgsys (
+pocket_sync_bus #(.W(9), .INIT(9'b000000000)) s_cfgsys (
     .clk (clk_sys),
-    .d   ({vol_74,  rapid_74,  rot_74,  opt_74[0], hrst_74,  diag_74}),
-    .q   ({vol_sys, rapid_sys, rot_sys, opt_test,  host_rst, diag_opt})
+    .d   ({usc_dock_74, vol_74,  rapid_74,  rot_74,  opt_74[0], hrst_74,  diag_74}),
+    .q   ({usc_sys,     vol_sys, rapid_sys, rot_sys, opt_test,  host_rst, diag_opt})
 );
 
 // DSWA, DSWB, JMPR as the board takes them: XORed into the header's
@@ -699,6 +714,7 @@ synch_3 s_k1_type (.i(cont1_key[31:28] == 4'h1 && !p1_snac), .o(k1_pocket),
                    .clk(clk_sys), .rise(), .fall());
 
 wire [2:0] rot_slot;
+wire       usc_border;                      //   underscan, Knuckle Bash only
 wire [3:0] d1;                              //   player 1's D-pad, turned
 reg        rot0_q = 1'b0;                   //   the game is ROT0 (video, below)
 pocket_rotate u_rotate (
@@ -706,7 +722,9 @@ pocket_rotate u_rotate (
     .rot0        (rot0_q),
     .pocket_pad  (k1_pocket),
     .dpad        (k1[3:0]),
+    .underscan   (usc_sys),
     .scaler_slot (rot_slot),
+    .border      (usc_border),
     .dpad_game   (d1)
 );
 
@@ -1258,6 +1276,7 @@ pocket_video u_video (
     .g         (pg),
     .b         (pb),
     .scaler_slot (rot_slot),
+    .underscan (usc_border),
     .clk_vid   (clk_vid),
     .video_rgb (video_rgb),
     .video_de  (video_de),

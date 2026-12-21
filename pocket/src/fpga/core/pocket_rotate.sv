@@ -14,7 +14,9 @@
 //                   clockwise, so its left is the game's up
 //
 // The horizontal game (Knuckle Bash, ROT0) is always slot 1 and its D-pad is
-// never turned. Only the Pocket's own controls turn (cont1_key[31:28] type
+// never turned. It alone takes Underscan (Docked), pocket_video's black
+// border (slot 3): the vertical games ignore it at every rotation, since a
+// border round a turned picture is not one the Pocket's step places. Only the Pocket's own controls turn (cont1_key[31:28] type
 // 1): a Dock's controller is not turned with the screen, since in Tate the
 // TV is the one on its side, as an arcade monitor is. Player 2 and the
 // Dock's player 3 never turn.
@@ -29,10 +31,14 @@ module pocket_rotate (
     input  wire       rot0,         // the game is horizontal (ROT0)
     input  wire       pocket_pad,   // player 1 is the Pocket's own controls
     input  wire [3:0] dpad,         // player 1's D-pad, {right, left, down, up}
+    input  wire       underscan,    // Underscan (Docked), docked already
     output wire [2:0] scaler_slot,  // video.json's scaler mode
+    output wire       border,       // pocket_video's underscan
     output reg  [3:0] dpad_game     // the same in the game's directions
 );
     wire [1:0] rot_v = rot0 ? 2'd0 : rot;
+
+    assign border = underscan & rot0;
 
     assign scaler_slot = rot0         ? 3'd1 :
                          rot_v == 2'd1 ? 3'd1 :

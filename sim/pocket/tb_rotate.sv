@@ -1,7 +1,10 @@
 // Screen Rotation: pocket_rotate's scaler slot through pocket_video's
 // end-of-line word, and its turned D-pad, for every game kind (ROT270,
 // ROT0), every setting (3 is not offered and must act as 0) and both kinds
-// of player-1 controller (the Pocket's own, a Dock's).
+// of player-1 controller (the Pocket's own, a Dock's), with Underscan
+// (Docked) off and on: on, Knuckle Bash goes to slot 3 and the vertical
+// games' video bus stays the same every cycle as a pocket_video's with it
+// off beside it.
 //
 // The D-pad is checked against a model of the Pocket in the hand, not
 // against pocket_rotate's table: each of the Pocket's four directions points
@@ -23,34 +26,65 @@ module tb_rotate;
     wire      ce_pix  = (cen_cnt == 4'd0);
     always @(posedge clk) cen_cnt <= (cen_cnt == 4'd13) ? 4'd0 : cen_cnt + 4'd1;
 
-    // a short line: 32 pixels shown, 16 blanked, hsync in the blanking
-    reg [5:0] hcnt = 6'd0;
-    always @(posedge clk) if (ce_pix) hcnt <= (hcnt == 6'd47) ? 6'd0 : hcnt + 6'd1;
-    wire hblank = (hcnt >= 6'd32);
-    wire hs     = (hcnt >= 6'd38 && hcnt < 6'd42);
+    // the board's raster: 432 x 262, 320 x 240 shown, its syncs
+    reg [8:0] hcnt = 9'd0, vcnt = 9'd0;
+    always @(posedge clk) if (ce_pix) begin
+        if (hcnt == 9'd431) begin
+            hcnt <= 9'd0;
+            vcnt <= (vcnt == 9'd261) ? 9'd0 : vcnt + 9'd1;
+        end else hcnt <= hcnt + 9'd1;
+    end
+    wire hblank = (hcnt >= 9'd320);
+    wire vblank = (vcnt >= 9'd240);
+    wire hs     = (hcnt >= 9'd340 && hcnt < 9'd376);
+    wire vs     = (vcnt >= 9'd244 && vcnt < 9'd248);
+    wire [7:0] pr = hcnt[7:0] ^ vcnt[7:0];
 
     reg  [1:0] rot;
-    reg        rot0, pocket_pad;
+    reg        rot0, pocket_pad, underscan;
     reg  [3:0] dpad;
     wire [2:0] slot;
+    wire       border;
     wire [3:0] dpad_game;
 
     pocket_rotate dut (
         .rot (rot), .rot0 (rot0), .pocket_pad (pocket_pad), .dpad (dpad),
-        .scaler_slot (slot), .dpad_game (dpad_game)
+        .underscan (underscan),
+        .scaler_slot (slot), .border (border), .dpad_game (dpad_game)
     );
 
     wire [23:0] video_rgb;
     wire        video_de, video_hs, video_vs, video_skip;
     pocket_video u_video (
         .clk (clk), .ce_pix (ce_pix),
-        .hs (hs), .vs (1'b0), .hblank (hblank), .vblank (1'b0),
-        .r (8'h55), .g (8'h66), .b (8'h77),
-        .scaler_slot (slot),
+        .hs (hs), .vs (vs), .hblank (hblank), .vblank (vblank),
+        .r (pr), .g (8'h66), .b (8'h77),
+        .scaler_slot (slot), .underscan (border),
         .clk_vid (clk_vid),
         .video_rgb (video_rgb), .video_de (video_de),
         .video_hs (video_hs), .video_vs (video_vs), .video_skip (video_skip)
     );
+
+    // the same with underscan held off
+    wire [23:0] off_rgb;
+    wire        off_de, off_hs, off_vs, off_skip;
+    pocket_video u_off (
+        .clk (clk), .ce_pix (ce_pix),
+        .hs (hs), .vs (vs), .hblank (hblank), .vblank (vblank),
+        .r (pr), .g (8'h66), .b (8'h77),
+        .scaler_slot (slot), .underscan (1'b0),
+        .clk_vid (clk_vid),
+        .video_rgb (off_rgb), .video_de (off_de),
+        .video_hs (off_hs), .video_vs (off_vs), .video_skip (off_skip)
+    );
+    integer vert_cycles = 0, vert_diff = 0;
+    always @(posedge clk_vid) if (!rot0) begin
+        vert_cycles = vert_cycles + 1;
+        if ({video_rgb, video_de, video_hs, video_vs, video_skip} !==
+            {off_rgb, off_de, off_hs, off_vs, off_skip}) vert_diff = vert_diff + 1;
+    end
+    integer vs_seen = 0;
+    always @(posedge clk_vid) if (video_vs) vs_seen <= vs_seen + 1;
 
     // the first cycle after DE falls
     reg        de_q = 1'b0;
@@ -93,34 +127,47 @@ module tb_rotate;
     endfunction
 
     integer errors = 0, checks = 0;
-    integer r, k, p, d, n0;
+    integer r, k, p, u, d, n0;
     reg [2:0] want_slot;
     reg [1:0] held;
     reg [3:0] want_dpad;
 
     initial begin
-        rot = 2'd0; rot0 = 1'b0; pocket_pad = 1'b1; dpad = 4'd0;
+        rot = 2'd0; rot0 = 1'b0; pocket_pad = 1'b1; dpad = 4'd0; underscan = 1'b0;
+        for (u = 0; u < 2; u = u + 1)
         for (k = 0; k < 2; k = k + 1)
         for (r = 0; r < 4; r = r + 1)
         for (p = 0; p < 2; p = p + 1) begin
-            rot0 = k[0]; rot = r[1:0]; pocket_pad = p[0];
-            // Knuckle Bash: as it is, whatever the setting. The vertical
-            // games: 0 Upright (turned 270), 1 Tate (left) as it is, 2 Tate
-            // (right) turned 180; 3 as 0.
-            want_slot = rot0 ? 3'd1 : (r == 1) ? 3'd1 : (r == 2) ? 3'd2 : 3'd0;
+            rot0 = k[0]; rot = r[1:0]; pocket_pad = p[0]; underscan = u[0];
+            // Knuckle Bash: as it is, whatever the setting, or the underscan
+            // frame. The vertical games: 0 Upright (turned 270), 1 Tate
+            // (left) as it is, 2 Tate (right) turned 180; 3 as 0; underscan
+            // ignored.
+            want_slot = (rot0 && u == 1) ? 3'd3 :
+                        rot0 ? 3'd1 : (r == 1) ? 3'd1 : (r == 2) ? 3'd2 : 3'd0;
+            #1;
+            checks = checks + 1;
+            if (border !== (u == 1 && rot0)) begin
+                errors = errors + 1;
+                $display("FAIL border: rot0=%0d rot=%0d underscan=%0d border %0d", rot0, r, u, border);
+            end
+
+            // the setting is taken at the next vsync: a frame, then the
+            // word of the third line after it
+            n0 = vs_seen;
+            wait (vs_seen >= n0 + 1);
             // The Pocket is held on its side in Tate on a vertical game; a
             // Dock's controller is not, nor is anything on Knuckle Bash.
             held = (!rot0 && pocket_pad && (r == 1 || r == 2)) ? r[1:0] : 2'd0;
 
-            // two lines, then the word of the third
             n0 = eol_seen;
             wait (eol_seen >= n0 + 3);
             @(negedge clk_vid);
             checks = checks + 1;
             if (eol_word[23:13] != {8'd0, want_slot} || eol_word[12:0] != 13'd0) begin
                 errors = errors + 1;
-                $display("FAIL slot: rot0=%0d rot=%0d pad=%0d word %06h, want slot %0d",
-                         rot0, r, p, eol_word, want_slot);
+                $display("FAIL slot: rot0=%0d rot=%0d pad=%0d underscan=%0d word %06h, want slot %0d",
+                         rot0, r, p, u, eol_word, want_slot);
             end
 
             for (d = 0; d < 16; d = d + 1) begin
@@ -134,10 +181,17 @@ module tb_rotate;
                              rot0, r, p, dpad, dpad_game, want_dpad);
                 end
             end
-            $display("rot0=%0d rot=%0d pocket_pad=%0d: slot %0d, the game's up is the Pocket's %s",
-                     rot0, r, p, slot,
+            $display("underscan=%0d rot0=%0d rot=%0d pocket_pad=%0d: slot %0d, the game's up is the Pocket's %s",
+                     u, rot0, r, p, eol_word[15:13],
                      (held == 2'd1) ? "right" : (held == 2'd2) ? "left" : "up");
         end
+        checks = checks + 1;
+        if (vert_diff != 0 || vert_cycles == 0) begin
+            errors = errors + 1;
+            $display("FAIL vertical games: %0d of %0d video cycles differ from underscan off",
+                     vert_diff, vert_cycles);
+        end else
+            $display("vertical games: %0d video cycles, underscan on or off the same", vert_cycles);
         if (errors == 0) $display("rotate: %0d checks, all pass", checks);
         else             $display("rotate: %0d of %0d checks FAIL", errors, checks);
         $finish;

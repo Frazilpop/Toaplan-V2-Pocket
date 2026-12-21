@@ -15,7 +15,9 @@
 #                 compare_wav.py)
 #   make rotate   Screen Rotation: pocket_rotate's scaler slot through
 #                 pocket_video's end-of-line word and its turned D-pad, for
-#                 every game kind, setting and controller (sim/pocket)
+#                 every game kind, setting and controller, with Underscan
+#                 (Docked) off and on: Knuckle Bash's slot 3, the vertical
+#                 games' video the same as with it off (sim/pocket)
 #   make inputs   the players' controls: pocket_inputs against 1.0.2's words
 #                 at R on every clock, and against the Rapid Shot setting
 #                 in all four modes, random keys and vblanks, three players

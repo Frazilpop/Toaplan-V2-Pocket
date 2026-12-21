@@ -37,7 +37,9 @@
 
 module pocket_inputs (
     input  wire        clk,
+    /* verilator lint_off UNUSEDSIGNAL */   // the keys no game uses; player 1's D-pad comes turned, as d1
     input  wire [15:0] k1, k2, k3,    // the players' controls, on clk
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [3:0]  d1,            // player 1's D-pad, turned: {right,left,down,up}
     input  wire [1:0]  rapid,         // the Rapid Shot setting, on clk
     input  wire        vb,            // the board's vblank, on clk

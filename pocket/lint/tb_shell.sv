@@ -143,7 +143,7 @@ module tb_shell;
     wire [23:0] vrgb; wire vde, vhs, vvs;
     pocket_video u_video (
         .clk(clk), .ce_pix(ce), .hs(hs), .vs(vs), .hblank(hb), .vblank(vb),
-        .r(r), .g(8'd0), .b(8'd0), .clk_vid(clk_vid),
+        .r(r), .g(8'd0), .b(8'd0), .scaler_slot(3'd0), .underscan(1'b0), .clk_vid(clk_vid),
         .video_rgb(vrgb), .video_de(vde), .video_hs(vhs), .video_vs(vvs), .video_skip()
     );
     integer v_frames = 0, v_lines = 0, v_de = 0, v_since_vs = 99, v_err = 0, v_line_de = 0;

@@ -30,3 +30,7 @@ lint_off -rule PINMISSING -file "*/pocket/src/fpga/core/core_top.v" -match "*sdr
 // pocket_nvram (Mille Miglia's) takes the save's 16-bit words by their word
 // address: the loader's byte-address bit 0 is always 0.
 lint_off -rule UNUSEDSIGNAL -file "*/pocket/src/fpga/core/pocket_nvram.sv" -match "*ld_addr*"
+// RndMnkIII's Analogizer module, vendored (pocket/src/fpga/analogizer/), and
+// the lint's copy of its scandoubler: their style is their own.
+lint_off -file "*/pocket/src/fpga/analogizer/*" -match "*"
+lint_off -file "*/scandoubler_lint.v" -match "*"

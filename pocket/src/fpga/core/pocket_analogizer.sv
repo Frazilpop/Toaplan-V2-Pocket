@@ -103,7 +103,9 @@ module pocket_analogizer (
             cfg_74 <= {bridge_wr_data[7:0], bridge_wr_data[15:8],
                        bridge_wr_data[23:16], bridge_wr_data[31:24]};
 
+    /* verilator lint_off UNUSEDSIGNAL */   // analogizer.bin's bits 31:14 are unused
     wire [31:0] cfg;
+    /* verilator lint_on UNUSEDSIGNAL */
     pocket_sync_bus #(.W(32)) s_cfg (.clk (clk_anz), .d (cfg_74), .q (cfg));
 
     // the Pocket's screen is blacked in clk_sys, before pocket_video
