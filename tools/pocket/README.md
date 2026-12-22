@@ -165,8 +165,17 @@ The other benches:
 - `make lint` – the board and the SDRAM controller through Verilator's lint.
 - `make v25` – the V25 against upstream's own, clock for clock, on what MAME's
   68000 hands it (`mame_toaplan2_v25_feed.lua`).
+- `sh pocket/lint/lint.sh` – the same lint for the Pocket's shell around the
+  board.
+- `sh pocket/lint/run_tb.sh` – the shell's loading and video: a ROM image
+  through the loader (`build/pocket/batsugun.rom`, or the one named after the
+  command), then Underscan (Docked) turned on and off part way through a
+  frame. Every frame has to come out whole and at the right size, and with
+  the setting off the video has to match 1.0.3's on every clock (taken from
+  git).
 - `make rotate` – Screen Rotation: the scaler setting and the turned D-pad for
-  every game, setting and controller.
+  every game, setting and controller, with Underscan (Docked) off and on. Only
+  Knuckle Bash's picture may change with it.
 - `make inputs` – the players' controls and the Rapid Shot setting: every
   setting and three players against the controls as they were before the
   setting, with random keys, turned D-pads and vblanks.
