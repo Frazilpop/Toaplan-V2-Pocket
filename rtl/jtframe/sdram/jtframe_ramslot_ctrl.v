@@ -61,11 +61,22 @@ always @* begin
     end
 end
 
+initial begin
+    sdram_addr = 0;
+    sdram_rd   = 0;
+    sdram_wr   = 0;
+end
+
 always @(posedge clk) begin
     if( rst ) begin
-        sdram_addr <= 0;
-        sdram_rd   <= 0;
-        sdram_wr   <= 0;
+        // A request already out is seen out: the SDRAM controller is not reset
+        // with the slots, and a bank whose request goes away between its row's
+        // activation and its read waits there with that row open, and reads the
+        // next request's column from it.
+        if( sdram_ack ) begin
+            sdram_rd <= 0;
+            sdram_wr <= 0;
+        end
         slot_sel   <= 0;
         data_write <= 0;
     end else begin
