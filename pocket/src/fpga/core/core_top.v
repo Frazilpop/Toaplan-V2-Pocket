@@ -917,7 +917,20 @@ dogyuun_game #(.AW(AW)) u_game (
     .nv_dout          (nv_dout),
     .nv_dirty         (nv_dirty),
     .nv_dirty_clr     (nv_dirty_clr),
-    .ref_restart      (ref_restart)
+    .ref_restart      (ref_restart),
+
+    // save states: the window, not on the bridge yet
+    .ss_rst           (1'b0),
+    .ss_save          (1'b0),
+    .ss_go            (1'b0),
+    .ss_status        (),
+    .ss_loading       (),
+    .ss_refused       (),
+    .ss_addr          (17'd0),
+    .ss_rd            (1'b0),
+    .ss_do            (),
+    .ss_wr            (1'b0),
+    .ss_di            (16'd0)
 );
 
 // ================================================================= EEPROM

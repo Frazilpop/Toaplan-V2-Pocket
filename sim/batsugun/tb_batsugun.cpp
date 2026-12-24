@@ -25,20 +25,19 @@
 //     --inputs FILE        "<frame> coin=1 start=1 up=0 b1=1 ..." lines
 //                          (player 1; p2_/p3_ before a name for players 2
 //                          and 3: p2_coin, p3_start, p3_b1 ...)
-//     --ss-measure N       the save states' clean point asked for every N
-//                          frames: ssm.csv, how long each ask waited and why;
-//                          halfway, the clocks a word takes over the 68000's
-//                          bus in each region
-//     --ss-parts LIST      the save states' parts, each on the whole board
-//                          (ss_parts.h): at a freeze the run forks, and each
-//                          branch changes one chip before the let-go. S the
-//                          V25's scratch scrambled, V the V25 reset and
-//                          loaded, O the OKI, F the YM2151 (joined: SVO);
-//                          controls that have to differ: T, V-19e, V^110,
-//                          O-, O^40, Fp, Fc. parts.txt has the verdicts.
-//                          --ss-from F the first ask, --ss-points N,
-//                          --ss-every K frames apart, --ss-keep frames each
-//                          compared, --ss-hold frames frozen
+//     --state-save F FILE  a save state asked for at frame F through the board's
+//                          window, read out into FILE (and FILE.side: the
+//                          frame and the inputs held), then --after's frames
+//     --state-load FILE    FILE loaded at frame --load-at (default 30), then
+//                          the same; the inputs go on from FILE.side
+//     --resave FILE        the loaded board read out again before it goes on
+//     --state-zero A:N,..  N words of the file from word A (hex) loaded as 0
+//     --after N            frames from the let-go (default 300), then the end:
+//                          after.csv, a line a frame, each sum with its clocks
+//                          from the let-go: the 68000's bus, the V25's, the
+//                          OKI's output, the picture; ops.bin and kons.bin,
+//                          the YM2151's operators and key-ons
+//                          (tools/pocket/compare_state.py)
 //     --nv-in FILE         FixEight: 128 bytes written into the 93C46 after
 //                          the image (as APF writes a .sav: MAME's nvram
 //                          file order, each word low byte first)
@@ -113,8 +112,6 @@
 #include <vector>
 #include <sys/stat.h>
 
-#include "ss_parts.h"
-
 static const double CLK_PS = 1e12 / 94.5e6;
 
 static uint32_t crc_tab[256];
@@ -177,8 +174,9 @@ int main(int argc, char** argv) {
     int save_every = 100;
     long trace_count = 0;
     bool data_only = false, stream = false, balanced = false;
-    int ssm_every = 0, ssp_from = 0, ssp_every = 60, ssp_points = 1, ssp_keep = 8, ssp_hold = 2;
-    const char* ssp_list = nullptr;
+    int st_save_at = -1, st_load_at = 30, st_after = 300;
+    const char *st_file = nullptr, *st_load = nullptr, *st_resave = nullptr;
+    std::vector<std::pair<int, int>> st_zero;
 #ifdef ANALOGIZER
     const char* anz_file = nullptr;
     int anz_raw = -1;
@@ -214,13 +212,17 @@ int main(int argc, char** argv) {
         else if (a == "--save") save_path = next();
         else if (a == "--save-every") save_every = atoi(next());
         else if (a == "--restore") restore_path = next();
-        else if (a == "--ss-measure") ssm_every = atoi(next());
-        else if (a == "--ss-parts") ssp_list = next();
-        else if (a == "--ss-from") ssp_from = atoi(next());
-        else if (a == "--ss-every") ssp_every = atoi(next());
-        else if (a == "--ss-points") ssp_points = atoi(next());
-        else if (a == "--ss-keep") ssp_keep = atoi(next());
-        else if (a == "--ss-hold") ssp_hold = atoi(next());
+        else if (a == "--state-save") { st_save_at = atoi(next()); st_file = next(); }
+        else if (a == "--state-load") st_load = next();
+        else if (a == "--load-at") st_load_at = atoi(next());
+        else if (a == "--resave") st_resave = next();
+        else if (a == "--after") st_after = atoi(next());
+        else if (a == "--state-zero") {
+            const char* z = next();
+            unsigned o, n;
+            int used;
+            while (sscanf(z, "%x:%x%n", &o, &n, &used) == 2) { st_zero.push_back({(int)o, (int)n}); z += used; if (*z == ',') z++; }
+        }
         else if (a == "--nv-in") nv_in_path = next();
         else if (a == "--nv-out") nv_out_path = next();
 #ifdef ANALOGIZER
@@ -259,6 +261,7 @@ int main(int argc, char** argv) {
     t->service_n = 1; t->test_n = 1; t->pause_n = 1; t->dipsw = 0;
     t->snd_balanced = balanced;
     t->sdram_dq = 0;
+    t->ss_save = 0; t->ss_go = 0; t->ss_addr = 0; t->ss_rd = 0; t->ss_wr = 0; t->ss_di = 0;
 #ifdef ANALOGIZER
     t->clk_anz = 0; t->anz_wr = 0; t->anz_data = 0;
     t->anz_cont1 = anz_cont[0]; t->anz_cont2 = anz_cont[1]; t->anz_cont3 = anz_cont[2];
@@ -391,6 +394,7 @@ int main(int argc, char** argv) {
     struct Step { int frame; std::string name; int val; };
     std::vector<Step> plan;
     size_t plan_i = 0;
+    int plan_lost = 0; bool plan_hold = false;     // frames a save state stood still for
     if (inputs_path) {
         FILE* f = fopen(inputs_path, "r");
         if (!f) { perror(inputs_path); return 1; }
@@ -410,6 +414,8 @@ int main(int argc, char** argv) {
         fclose(f);
     }
     auto apply_inputs = [&](int fr) {
+        if (plan_hold) return;
+        fr -= plan_lost;
         while (plan_i < plan.size() && plan[plan_i].frame <= fr) {
             const Step& s = plan[plan_i++];
             // joystick = {B3,B2,B1,U,D,L,R}, active low (dogyuun_inputs)
@@ -445,7 +451,7 @@ int main(int argc, char** argv) {
     FILE* crcf = crc_path ? fopen(crc_path, "w") : nullptr;
     if (crcf) fprintf(crcf, "frame,clocks,m68_n,m68_crc,v25_n,v25_crc,snd_n,snd_crc,picture\n");
     // the frame's sums, an event's words each with its clock
-    struct { uint32_t n = 0, c = ~0u; } ev_m68, ev_v25, ev_snd;
+    struct { uint32_t n = 0, c = ~0u; } ev_m68, ev_v25, ev_snd, ev_oki;
     auto crc_ev = [&](auto& e, uint32_t a, uint32_t b) {
         uint32_t w[4] = {(uint32_t)(cyc - cyc0), (uint32_t)((cyc - cyc0) >> 32), a, b};
         e.c = crc_add(e.c, w, sizeof w); e.n++;
@@ -468,17 +474,17 @@ int main(int argc, char** argv) {
     unsigned miss_lines = 0, build_max[4] = {0};
     uint64_t dbg_rd[4] = {0}, dbg_ack[4] = {0}, dbg_rdy[4] = {0}, dbg_busy[4] = {0}, dbg_valid[4] = {0};
 
-    SaveParts ss;
-    ss.t = t; ss.outdir = outdir;
+    // a state test's log, from the let-go
+    FILE *after = nullptr, *opsf = nullptr, *konf = nullptr;
+    int after_n = 0, ph_last = -1; uint32_t oki_last = ~0u; uint8_t opm_a = 0;
 
     // Checkpoints: the model as Verilator saves it, then the harness's
     // own state and the SDRAM model's.
 #define LOOP_STATE(X) X(cyc) X(cyc0) X(frame) X(x) X(y) X(prev_hb) X(prev_vb) X(as_prev) \
     X(v25_act_prev) X(v25_rst_prev) X(sample_prev) X(v25_rd) X(v25_a) X(v25_d) X(cyc_addr) \
     X(cyc_mask) X(cyc_rd) X(cyc_iack) X(cyc_dout) X(v25_writes) X(m68_cycles) X(miss) \
-    X(missing_max) X(vs_ready) X(vs_color) X(vs_pal) X(plan_i) X(ev_last_7800) X(traced) \
-    X(ss.ym_sh)
-    static const uint32_t CKPT_MAGIC = 0x54504b32;   // "TPK2"
+    X(missing_max) X(vs_ready) X(vs_color) X(vs_pal) X(plan_i) X(ev_last_7800) X(traced)
+    static const uint32_t CKPT_MAGIC = 0x54504b33;   // "TPK3"
     auto save = [&]() {
         std::string tmp = std::string(save_path) + ".tmp";
         {
@@ -616,7 +622,6 @@ int main(int argc, char** argv) {
     // one clock, and everything watched
     auto step = [&]() {
         tick();
-        ss.watch();
 #ifdef ANALOGIZER
         if (anz_wr_left && --anz_wr_left == 0) t->anz_wr = 0;
 #endif
@@ -631,7 +636,7 @@ int main(int argc, char** argv) {
         }
         if (!as && as_prev) {
             m68_cycles++;
-            if (crcf) crc_ev(ev_m68, cyc_addr | (uint32_t)cyc_rd << 24 | (uint32_t)cyc_iack << 25,
+            if (crcf || after) crc_ev(ev_m68, cyc_addr | (uint32_t)cyc_rd << 24 | (uint32_t)cyc_iack << 25,
                              (uint32_t)(cyc_rd ? t->m68_din : cyc_dout) << 16 | cyc_mask);
             if (events && !cyc_rd && cyc_addr == 0x20001c)
                 fprintf(events, "%llu m68 W 20001c %04x\n", (unsigned long long)(cyc - cyc0),
@@ -658,14 +663,14 @@ int main(int argc, char** argv) {
             fprintf(v25, "S %05x R %02x\n", t->v25_sfr_index, t->v25_sfr_data);
         bool act = t->v25_mem_active;
         if (act && !v25_act_prev) {
-            if (crcf && !t->v25_r_w) crc_ev(ev_v25, t->v25_addr, 0x100u | t->v25_dout);
+            if ((crcf || after) && !t->v25_r_w) crc_ev(ev_v25, t->v25_addr, 0x100u | t->v25_dout);
             if (!t->v25_r_w) v25_writes++;
             if (events && !t->v25_r_w && (t->v25_addr & 0x80000) && (t->v25_addr & 0x7fff) == 0x7800)
                 fprintf(events, "%llu v25 W 07800 %02x\n", (unsigned long long)(cyc - cyc0), t->v25_dout);
             if (v25 && !t->v25_r_w)
                 fprintf(v25, "P %05x W %02x\n", t->v25_addr, t->v25_dout);
         }
-        if (crcf && !act && v25_act_prev && v25_rd) crc_ev(ev_v25, v25_a, v25_d);
+        if ((crcf || after) && !act && v25_act_prev && v25_rd) crc_ev(ev_v25, v25_a, v25_d);
         if (!act && v25_act_prev && v25 && v25_rd)
             fprintf(v25, "P %05x R %02x\n", v25_a, v25_d);
         if (act) { v25_a = t->v25_addr; v25_d = t->v25_din; v25_rd = t->v25_r_w; }
@@ -676,6 +681,15 @@ int main(int argc, char** argv) {
             if (crcf) crc_ev(ev_snd, (uint16_t)t->snd, 0);
         }
         sample_prev = t->sample;
+        if (after) {
+            if (t->oki_snd != oki_last) { oki_last = t->oki_snd; crc_ev(ev_oki, oki_last, 0); }
+            int ph = t->ss_ym_phase & 31;
+            if (ph != ph_last) { uint16_t o[2] = {(uint16_t)ph, (uint16_t)(t->opm_op & 0x3fff)}; fwrite(o, 2, 2, opsf); ph_last = ph; }
+            if (t->opm_wr) {
+                if (!t->opm_wr_a0) opm_a = t->opm_wr_d;
+                else if (opm_a == 8) { uint32_t o[2] = {(uint32_t)(cyc - cyc0), t->opm_wr_d}; fwrite(o, 4, 2, konf); }
+            }
+        }
         miss |= t->video_miss;
         if (t->video_miss) miss_lines++;
         for (int b = 0; b < 4; b++) {
@@ -714,6 +728,11 @@ int main(int argc, char** argv) {
                             crc_add(~0u, img.data(), img.size()));
                     fflush(crcf);
                     ev_m68 = {}; ev_v25 = {}; ev_snd = {};
+                }
+                if (after) {
+                    fprintf(after, "%d,%llu,%u,%08x,%u,%08x,%u,%08x,%08x\n", after_n++, (unsigned long long)(cyc - cyc0),
+                            ev_m68.n, ev_m68.c, ev_v25.n, ev_v25.c, ev_oki.n, ev_oki.c, crc_add(~0u, img.data(), img.size()));
+                    ev_m68 = {}; ev_v25 = {}; ev_oki = {};
                 }
                 if (dumps.count(frame)) {
                     char fn[512];
@@ -776,8 +795,8 @@ int main(int argc, char** argv) {
             prev_hb = hb; prev_vb = vb;
         }
     };
-    if (ssm_every || ssp_list) {
-#include "ss_run.h"
+    if (st_file || st_load) {
+#include "ss_state.h"
     }
     while (frame < frames) step();
     if (nv_out_path) {

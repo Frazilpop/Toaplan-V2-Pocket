@@ -134,7 +134,20 @@ module dogyuun_game #(
     input              nv_dirty_clr,
 
     // Save states: the shell's SDRAM refresh counter starts again
-    output reg         ref_restart
+    output reg         ref_restart,
+
+    // Save states: the window (toaplan2_state). ss_rst resets it alone.
+    input              ss_rst,
+    input              ss_save,
+    input              ss_go,
+    output     [1:0]   ss_status,
+    output             ss_loading,
+    output             ss_refused,
+    input      [16:0]  ss_addr,
+    input              ss_rd,
+    output     [15:0]  ss_do,
+    input              ss_wr,
+    input      [15:0]  ss_di
 );
 
 localparam [9:0] H_TOTAL = 10'd432;
@@ -147,81 +160,71 @@ reg       video_epoch;
 
 // ==================================================================== save states
 //
-// Every path a save state needs into the board, with the controls standing at
-// rest: nothing here moves in a game. sim/batsugun drives them in simulation.
-// The state is taken in the lower blanking (lines 243 to 259), where no video
-// engine draws and the display's copies of the video RAMs equal the RAMs:
-// the 68000 parked at an instruction boundary from line 239, the sound board
-// caught at a clock where the V25 and both chips stand between two things
-// (dogyuun_sound's ss_want). The raster never stops, and the board goes on when
-// it is back at the line, pixel and clock it froze at.
-// the freeze, and the line-up before the board goes on
-reg ss_sysrst = 1'd0;
-reg ss_want = 1'd0;
-reg ss_force = 1'd0;
-reg ss_settle = 1'd0;
-reg ss_snap = 1'd0;
-// the 68000: its enables held, its reset, its park, and what a load puts in
-reg ss_hold68 = 1'd0;
-reg ss_rst68 = 1'd0;
-reg ss_park = 1'd0;
-reg ss_parkdisp = 1'd0;
-reg ss_kill = 1'd0;
-reg ss_sr_we = 1'd0;
-reg ss_misc_we = 1'd0;
-reg ss_grp_we = 1'd0;
-reg ss_clk_we = 1'd0;
-reg ss_cen_we = 1'd0;
-reg ss_din_we = 1'd0;
-reg ss_irq_we = 1'd0;
-reg [15:0] ss_sr_d = 16'd0;
-reg [15:0] ss_misc_d = 16'd0;
-reg [15:0] ss_grp_d = 16'd0;
-reg [15:0] ss_clk_d = 16'd0;
-reg [24:0] ss_cen_d = 25'd0;
-reg [15:0] ss_din_d = 16'd0;
-reg ss_irq_d = 1'd0;
-// its bus: the engine in its place, or its reads answered by the engine
-reg ss_own = 1'd0;
-reg ss_as = 1'd0;
-reg ss_rw = 1'd0;
-reg [22:0] ss_a = 23'd0;
-reg [15:0] ss_d = 16'd0;
-reg ss_feed = 1'd0;
-reg ss_feed_dtack = 1'd0;
-reg [15:0] ss_feed_d = 16'd0;
-reg [4:0] ss_gp_a = 5'd0;
-reg [9:0] ss_hist_a = 10'd0;
-// the EEPROM
-reg ss_ee_own = 1'd0;
-reg ss_ee_we = 1'd0;
-reg [5:0] ss_ee_a = 6'd0;
-reg [15:0] ss_ee_d = 16'd0;
-reg ss_ee_lock_we = 1'd0;
-reg ss_ee_lock_d = 1'd0;
-// the sound board
-reg [2:0] ss_acc_we = 3'd0;
-reg [11:0] ss_acc_d = 12'd0;
-reg ss_v_req = 1'd0;
-reg ss_v_we = 1'd0;
-reg [8:0] ss_v_a = 9'd0;
-reg [15:0] ss_v_d = 16'd0;
-reg ss_bank_go = 1'd0;
-reg ss_bank_keep = 1'd0;
-reg ss_ym_run = 1'd0;
-reg ss_ym_rst = 1'd0;
-reg ss_ym_own = 1'd0;
-reg ss_ym_wr = 1'd0;
-reg ss_ym_a0 = 1'd0;
-reg [7:0] ss_ym_d = 8'd0;
-reg ss_ym_sh = 1'd0;
-reg ss_ym_si = 1'd0;
-reg ss_oki_run = 1'd0;
-reg ss_oki_rst = 1'd0;
-reg ss_oki_scan = 1'd0;
-reg ss_oki_sh = 1'd0;
-reg ss_oki_si = 1'd0;
-// what they give
+// toaplan2_state saves and loads the board through the paths below: the
+// state is taken in the lower blanking (lines 243 to 259), where no video
+// engine draws and the display's copies of the video RAMs equal the RAMs. The
+// raster never stops, and the board goes on when it is back at the line, pixel
+// and clock it froze at. Its window (ss_save to ss_di) is the shell's.
+wire ss_sysrst;
+wire ss_want;
+wire ss_force;
+wire ss_settle;
+wire ss_snap;
+wire ss_hold68;
+wire ss_rst68;
+wire ss_park;
+wire ss_parkdisp;
+wire ss_kill;
+wire ss_sr_we;
+wire ss_misc_we;
+wire ss_grp_we;
+wire ss_clk_we;
+wire ss_cen_we;
+wire ss_din_we;
+wire ss_irq_we;
+wire [15:0] ss_sr_d;
+wire [15:0] ss_misc_d;
+wire [15:0] ss_grp_d;
+wire [15:0] ss_clk_d;
+wire [24:0] ss_cen_d;
+wire [15:0] ss_din_d;
+wire ss_irq_d;
+wire ss_own;
+wire ss_as;
+wire ss_rw;
+wire [22:0] ss_a;
+wire [15:0] ss_d;
+wire ss_feed;
+wire ss_feed_dtack;
+wire [15:0] ss_feed_d;
+wire [4:0] ss_gp_a;
+wire [9:0] ss_hist_a;
+wire ss_ee_own;
+wire ss_ee_we;
+wire [5:0] ss_ee_a;
+wire [15:0] ss_ee_d;
+wire ss_ee_lock_we;
+wire ss_ee_lock_d;
+wire [2:0] ss_acc_we;
+wire [11:0] ss_acc_d;
+wire ss_v_req;
+wire ss_v_we;
+wire [8:0] ss_v_a;
+wire [15:0] ss_v_d;
+wire ss_bank_go;
+wire ss_bank_keep;
+wire ss_ym_run;
+wire ss_ym_rst;
+wire ss_ym_own;
+wire ss_ym_wr;
+wire ss_ym_a0;
+wire [7:0] ss_ym_d;
+wire ss_ym_sh;
+wire ss_ym_si;
+wire ss_oki_run;
+wire ss_oki_scan;
+wire ss_oki_sh;
+wire ss_oki_si;
 wire ss_frozen;
 wire ss_snd_ready;
 wire ss_v25_on;
@@ -263,6 +266,8 @@ wire [6:0] ss_ym_phase;
 wire ss_ym_so;
 wire ss_oki_dead;
 wire ss_oki_so;
+wire [31:0] img_len;
+wire [31:0] img_sum;
 // The settle point, line 242 of the frame the board goes on in: every ROM
 // slot's cache emptied, and half a line later the shell's refresh counter
 // started again, so that a run that saved and one that loaded meet the same
@@ -501,6 +506,8 @@ dogyuun_rom_loader #(.AW(AW)) u_rom_loader (
     .audio_we       ( loader_audio_we       ),
     .audio_addr     ( loader_audio_addr     ),
     .audio_data     ( loader_audio_data     ),
+    .img_len        ( img_len               ),
+    .img_sum        ( img_sum               ),
     .eeprom_we      ( loader_eeprom_we      ),
     .eeprom_addr    ( loader_eeprom_addr    ),
     .eeprom_data    ( loader_eeprom_data    ),
@@ -779,12 +786,142 @@ dogyuun_sound u_sound (
     .ss_ym_si            (ss_ym_si),
     .ss_ym_so            (ss_ym_so),
     .ss_oki_run          (ss_oki_run),
-    .ss_oki_rst          (ss_oki_rst),
+    .ss_oki_rst          (1'b0),
     .ss_oki_dead         (ss_oki_dead),
     .ss_oki_scan         (ss_oki_scan),
     .ss_oki_sh           (ss_oki_sh),
     .ss_oki_si           (ss_oki_si),
     .ss_oki_so           (ss_oki_so)
+);
+
+toaplan2_state u_state (
+    .clk                  (clk),
+    .rst                  (ss_rst || cold_rst || dwnld_busy || !cfg_valid),
+    .snd_rst              (sound_reset),
+    .board                (cfg_board),
+    .two_gp               (cfg_two_gp),
+    .wram_64k             (cfg_wram_64k),
+    .has_oki              (cfg_oki_inc != 5'd0),
+    .img_len              (img_len),
+    .img_sum              (img_sum),
+    .ss_save              (ss_save),
+    .ss_go                (ss_go),
+    .ss_status            (ss_status),
+    .ss_loading           (ss_loading),
+    .ss_refused           (ss_refused),
+    .ss_addr              (ss_addr),
+    .ss_rd                (ss_rd),
+    .ss_do                (ss_do),
+    .ss_wr                (ss_wr),
+    .ss_di                (ss_di),
+    .div                  (clkdiv),
+    .hcnt                 (hcnt),
+    .vcnt                 (vcnt),
+    .ss_sysrst            (ss_sysrst),
+    .ss_want              (ss_want),
+    .ss_force             (ss_force),
+    .ss_settle            (ss_settle),
+    .ss_snap              (ss_snap),
+    .ss_frozen            (ss_frozen),
+    .ss_snd_ready         (ss_snd_ready),
+    .ss_hold68            (ss_hold68),
+    .ss_rst68             (ss_rst68),
+    .ss_park              (ss_park),
+    .ss_parkdisp          (ss_parkdisp),
+    .ss_kill              (ss_kill),
+    .ss_sr_we             (ss_sr_we),
+    .ss_misc_we           (ss_misc_we),
+    .ss_grp_we            (ss_grp_we),
+    .ss_clk_we            (ss_clk_we),
+    .ss_cen_we            (ss_cen_we),
+    .ss_din_we            (ss_din_we),
+    .ss_irq_we            (ss_irq_we),
+    .ss_sr_d              (ss_sr_d),
+    .ss_misc_d            (ss_misc_d),
+    .ss_grp_d             (ss_grp_d),
+    .ss_clk_d             (ss_clk_d),
+    .ss_din_d             (ss_din_d),
+    .ss_cen_d             (ss_cen_d),
+    .ss_irq_d             (ss_irq_d),
+    .ss_atstart           (ss_atstart),
+    .ss_atdisp            (ss_atdisp),
+    .ss_busidle           (ss_busidle),
+    .ss_uaddr             (ss_uaddr),
+    .ss_ssp               (ss_ssp),
+    .ss_pc                (ss_pc),
+    .ss_sr                (ss_sr),
+    .ss_misc              (ss_misc),
+    .ss_grpdisp           (ss_grpdisp),
+    .ss_clk               (ss_clk),
+    .ss_cen_q             (ss_cen_q),
+    .ss_din_q             (ss_din_q),
+    .irq4                 (main_irq4),
+    .ss_feed              (ss_feed),
+    .ss_feed_d            (ss_feed_d),
+    .ss_feed_dtack        (ss_feed_dtack),
+    .fx_a                 (fx_a),
+    .fx_dout              (fx_dout),
+    .fx_as                (fx_as),
+    .fx_ds                (fx_ds),
+    .fx_rw                (fx_rw),
+    .ss_own               (ss_own),
+    .ss_as                (ss_as),
+    .ss_rw                (ss_rw),
+    .ss_a                 (ss_a),
+    .ss_d                 (ss_d),
+    .ss_q                 (ss_q),
+    .ss_dtack             (ss_dtack),
+    .coin_control         (main_coin_control),
+    .ss_v25_run           (ss_v25_run),
+    .ss_gp_a              (ss_gp_a),
+    .ss_gp_q              (ss_gp_q),
+    .ss_hist_a            (ss_hist_a),
+    .ss_hist0_q           (ss_hist0_q),
+    .ss_hist1_q           (ss_hist1_q),
+    .ss_ee_own            (ss_ee_own),
+    .ss_ee_we             (ss_ee_we),
+    .ss_ee_a              (ss_ee_a),
+    .ss_ee_d              (ss_ee_d),
+    .ss_ee_q              (ss_ee_q),
+    .ss_ee_locked         (ss_ee_locked),
+    .ss_ee_lock_we        (ss_ee_lock_we),
+    .ss_ee_lock_d         (ss_ee_lock_d),
+    .ss_acc_we            (ss_acc_we),
+    .ss_acc_d             (ss_acc_d),
+    .ss_v25_acc           (ss_v25_acc),
+    .ss_ym_acc            (ss_ym_acc),
+    .ss_oki_acc           (ss_oki_acc),
+    .ss_v25_on            (ss_v25_on),
+    .ss_v_req             (ss_v_req),
+    .ss_v_we              (ss_v_we),
+    .ss_v_a               (ss_v_a),
+    .ss_v_d               (ss_v_d),
+    .ss_v_q               (ss_v_q),
+    .ss_v_ack             (ss_v_ack),
+    .ss_bank_go           (ss_bank_go),
+    .ss_bank_keep         (ss_bank_keep),
+    .ss_bank_busy         (ss_bank_busy),
+    .ym_wr                (sound_debug_ym_write),
+    .ym_wr_a0             (sound_debug_ym_a0),
+    .ym_wr_d              (sound_debug_ym_data),
+    .ss_ym_run            (ss_ym_run),
+    .ss_ym_rst            (ss_ym_rst),
+    .ss_ym_own            (ss_ym_own),
+    .ss_ym_wr             (ss_ym_wr),
+    .ss_ym_a0             (ss_ym_a0),
+    .ss_ym_d              (ss_ym_d),
+    .ss_ym_p1             (ss_ym_p1),
+    .ss_ym_busy           (ss_ym_busy),
+    .ss_ym_phase          (ss_ym_phase),
+    .ss_ym_sh             (ss_ym_sh),
+    .ss_ym_si             (ss_ym_si),
+    .ss_ym_so             (ss_ym_so),
+    .ss_oki_run           (ss_oki_run),
+    .ss_oki_dead          (ss_oki_dead),
+    .ss_oki_scan          (ss_oki_scan),
+    .ss_oki_sh            (ss_oki_sh),
+    .ss_oki_si            (ss_oki_si),
+    .ss_oki_so            (ss_oki_so)
 );
 
 jtframe_rom_1slot #(

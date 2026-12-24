@@ -63,6 +63,10 @@ module dogyuun_rom_loader #(
     output reg [14:0]       audio_addr,
     output reg [7:0]        audio_data,
 
+    // Save states: the image's length, and the sum of its bytes as they came
+    output     [31:0]       img_len,
+    output reg [31:0]       img_sum,
+
     output reg              eeprom_we,
     output reg [6:0]        eeprom_addr,
     output reg [7:0]        eeprom_data,
@@ -172,6 +176,15 @@ always @(posedge clk) begin
         s3_byte <= (s2_region == 3'd1) ? s2_local + AUDIO_BASE : s2_local;
     end
 end
+
+// Every byte in turn, the sum turned left one bit before each: what tells a
+// set's save states from another's.
+assign img_len = image_len;
+always @(posedge clk)
+    if (rst)
+        img_sum <= 32'd0;
+    else if (s1_wr)
+        img_sum <= ((s1_addr == 27'd0) ? 32'd0 : {img_sum[30:0], img_sum[31]}) + {24'd0, s1_data};
 
 wire can_accept = !prog_we || prog_ack;
 reg pair_valid;
