@@ -49,9 +49,9 @@ done
 #   %Error-BLKANDNBLK: Unsupported: Blocking and non-blocking assignments to
 #                      same non-packed variable: 'Nanod'
 #
-# So synthesis takes hdl/ (which is upstream's code) and simulation takes
-# hdl/verilator/. Using ijor's directly would mean the 68000 is the one block in
-# this project with no simulation harness.
+# Synthesis and simulation both take hdl/, with tools/patches/fx68k-state.patch
+# (the save states') on it; the harness and the lint compile a copy with its
+# structs packed, which is all Verilator asks for.
 
 DEPS=(
   "fx68k|jtfpga/fx68k|master|68000 main CPU|GPL-3.0-only|yes"
@@ -320,8 +320,7 @@ Useful paths now available:
   third_party/mame/src/mame/toaplan/dogyuun.cpp         TP-022
   third_party/mame/src/mame/toaplan/gp9001.cpp          the GP9001 VDP
   third_party/mame/src/mame/toaplan/toaplan_v25_tables.h the V25 opcode tables
-  third_party/fx68k/hdl/fx68k.sv                        68000 (synthesis)
-  third_party/fx68k/hdl/verilator/                      68000 (simulation)
+  third_party/fx68k/hdl/fx68k.sv                        68000
   third_party/IKAOPM/src/                               YM2151
   third_party/pocket-utils/ip/                          the Pocket shell's IP
 

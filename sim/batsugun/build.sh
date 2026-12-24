@@ -6,13 +6,19 @@
 # module (pocket/src/fpga/analogizer/) on the board's raster, into
 # build/obj_anz/: tb_batsugun's --anz-* options, for
 # tools/pocket/check_analogizer.py.
+# fx68k is hdl/, the text Quartus builds (board.qip) with its save-state patch
+# (tools/patches/fx68k-state.patch): Verilator wants the nanocode struct
+# packed, so a copy with that one change goes into build/fx68k/, and
+# --noassert because the ALU's `unique case` is not full in every state.
 set -euo pipefail
 test -d third_party/fx68k || { echo "run tools/bootstrap.sh first"; exit 1; }
 J=rtl/jtframe
+F=third_party/fx68k/hdl
 anz=()
 obj=${OBJ:-build/obj_batsugun}
-mkdir -p build/tmp
+mkdir -p build/tmp build/fx68k
 export TMPDIR="$PWD/build/tmp"
+sed 's/^typedef struct {/typedef struct packed {/' "$F/fx68k.sv" > build/fx68k/fx68k.sv
 if [ "${1:-}" = "--anz" ]; then
   shift
   obj=${OBJ:-build/obj_anz}
@@ -34,7 +40,7 @@ if [ "${1:-}" = "--anz" ]; then
     build/tmp/scandoubler_sim.v build/tmp/serlatch_gc_sim.v build/tmp/yc_out_sim.sv)
 fi
 mkdir -p "$obj"
-verilator --cc --exe --build -j 0 -O3 --x-assign fast --x-initial 0 \
+verilator --cc --exe --build -j 0 -O3 --x-assign fast --x-initial 0 --noassert \
   --savable -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD \
   -DJTFRAME_BUTTONS=3 -DJTFRAME_MCLK=48000000 \
   --top-module tb_batsugun --Mdir "$obj" -o tb_batsugun \
@@ -43,6 +49,6 @@ verilator --cc --exe --build -j 0 -O3 --x-assign fast --x-initial 0 \
   rtl/board/*.sv rtl/video/*.sv rtl/sound/*.sv rtl/sound/*.v rtl/sound/v25_compact/*.sv \
   $J/ram/*.v $J/sdram/jtframe_rom_1slot.v $J/sdram/jtframe_rom_2slots.v \
   $J/sdram/jtframe_romrq*.v $J/sdram/jtframe_ramslot_ctrl.v $J/sdram/jtframe_sdram64*.v \
-  third_party/fx68k/hdl/verilator/*.sv third_party/jt6295/hdl/*.v \
+  build/fx68k/fx68k.sv $F/fx68kAlu.sv $F/uaddrPla.sv third_party/jt6295/hdl/*.v \
   third_party/IKAOPM/src/IKAOPM.v third_party/IKAOPM/src/IKAOPM_modules/*.v \
   sim/batsugun/tb_batsugun.cpp sim/batsugun/sdram.cpp

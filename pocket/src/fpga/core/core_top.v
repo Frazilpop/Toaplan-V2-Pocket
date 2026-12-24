@@ -822,6 +822,7 @@ wire          cfg_rot0;
 wire [5:0]    nv_addr;
 wire [15:0]   nv_din, nv_dout;
 wire          nv_we, nv_dirty, nv_dirty_clr;
+wire          ref_restart;      // save states: the refresh counter starts again
 
 dogyuun_game #(.AW(AW)) u_game (
     .rst        (board_rst),
@@ -915,7 +916,8 @@ dogyuun_game #(.AW(AW)) u_game (
     .nv_we            (nv_we),
     .nv_dout          (nv_dout),
     .nv_dirty         (nv_dirty),
-    .nv_dirty_clr     (nv_dirty_clr)
+    .nv_dirty_clr     (nv_dirty_clr),
+    .ref_restart      (ref_restart)
 );
 
 // ================================================================= EEPROM
@@ -959,7 +961,7 @@ synch_3 s_eep74 (.i(cfg_eeprom), .o(eeprom_74), .clk(clk_74a), .rise(), .fall())
 
 reg [10:0] rfsh_cnt = 11'd0;
 wire       rfsh = (rfsh_cnt == 11'd0);
-always @(posedge clk_sys) rfsh_cnt <= (rfsh_cnt == 11'd1535) ? 11'd0 : rfsh_cnt + 11'd1;
+always @(posedge clk_sys) rfsh_cnt <= (ref_restart || rfsh_cnt == 11'd1535) ? 11'd0 : rfsh_cnt + 11'd1;
 
 wire sdram_ncs_unused, sdram_dqml, sdram_dqmh;
 assign dram_dqm = {sdram_dqmh, sdram_dqml};

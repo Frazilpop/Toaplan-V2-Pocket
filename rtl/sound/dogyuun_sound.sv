@@ -79,7 +79,60 @@ module dogyuun_sound #(
     output                      debug_ym_cen_p1,
     output                      debug_oki_cen,
     output     [7:0]            debug_oki_status,
-    output signed [13:0]        debug_oki_sound
+    output signed [13:0]        debug_oki_sound,
+
+    // Save states. With ss_want the board freezes at the first clock where a
+    // state can be taken (ss_frozen): the V25 between two instructions or in
+    // its reset, no enable due, the YM2151 with no write in hand, the OKI in
+    // the dead part of its sample period, and ss_ok, the rest of the board's
+    // say; ss_force freezes at once, for a load. Everything stands until
+    // ss_want and ss_force drop. Under it the engine may let the YM2151 or
+    // the OKI run alone (ss_ym_run, ss_oki_run), writes the YM2151 through its
+    // own port (ss_ym_own; a write held through ss_ym_p1), and shifts the two
+    // chips' chains.
+    input                       ss_want,
+    input                       ss_force,
+    input                       ss_ok,
+    output                      ss_frozen,
+    output                      ss_ready,       // the chips' reset sequences done
+    output                      ss_v25_on,      // the V25 out of its reset
+    // the enables' accumulators: 0 the V25's, 1 the YM2151's, 2 the OKI's
+    input      [2:0]            ss_acc_we,
+    input      [11:0]           ss_acc_d,
+    output     [7:0]            ss_v25_acc,
+    output     [5:0]            ss_ym_acc,
+    output     [11:0]           ss_oki_acc,
+    // the V25's internal bus (dogyuun_v25_cpu)
+    input                       ss_v_req,
+    input                       ss_v_we,
+    input      [8:0]            ss_v_a,
+    input      [15:0]           ss_v_d,
+    output     [15:0]           ss_v_q,
+    output                      ss_v_ack,
+    input                       ss_bank_go,
+    input                       ss_bank_keep,
+    output                      ss_bank_busy,
+    // the YM2151
+    input                       ss_ym_run,
+    input                       ss_ym_rst,
+    input                       ss_ym_own,
+    input                       ss_ym_wr,
+    input                       ss_ym_a0,
+    input      [7:0]            ss_ym_d,
+    output                      ss_ym_p1,
+    output                      ss_ym_busy,
+    output     [6:0]            ss_ym_phase,
+    input                       ss_ym_sh,
+    input                       ss_ym_si,
+    output                      ss_ym_so,
+    // the OKI
+    input                       ss_oki_run,
+    input                       ss_oki_rst,
+    output                      ss_oki_dead,    // where its chain may shift
+    input                       ss_oki_scan,
+    input                       ss_oki_sh,
+    input                       ss_oki_si,
+    output                      ss_oki_so
 );
 
 wire [19:0] YM_ADDR  = tp023 ? 20'h04000 : tp026 ? 20'h0000a : 20'h00000;
@@ -88,7 +141,12 @@ wire [19:0] OKI_DATA = tp023 ? 20'h04002 : tp026 ? 20'h0000c : 20'h00004;
 wire sound_domain_reset = reset;
 reg  pause_held = 1'b0;
 wire pause_quiescent;
-wire pause_freeze = pause_held || (pause && pause_quiescent);
+reg  ss_held = 1'b0;
+wire ss_point;
+wire pause_freeze = pause_held || (pause && pause_quiescent) ||
+                    ss_held || (ss_want && ss_point);
+wire ym_freeze = pause_freeze && !ss_ym_run;
+wire oki_freeze = pause_freeze && !ss_oki_run;
 
 reg [7:0] v25_cen_accum = 8'd0;
 reg       v25_cen = 1'b0;
@@ -105,6 +163,8 @@ always @(posedge clk) begin
         v25_cen_accum <= v25_cen_accum + v25_num;
         v25_cen <= 1'b0;
     end
+    if (ss_acc_we[0])
+        v25_cen_accum <= ss_acc_d[7:0];
 end
 
 reg [5:0] ym_divider = 6'd0;
@@ -115,7 +175,7 @@ always @(posedge clk) begin
     ym_cen_p1 <= 1'b0;
     if (sound_domain_reset) begin
         ym_divider <= 6'd0;
-    end else if (pause_freeze) begin
+    end else if (ym_freeze) begin
         ym_divider <= ym_divider;
     end else if (ym_divider == 6'd55) begin
         ym_divider <= 6'd0;
@@ -126,6 +186,8 @@ always @(posedge clk) begin
         if (ym_divider == 6'd27)
             ym_cen <= 1'b1;
     end
+    if (ss_acc_we[1])
+        ym_divider <= ss_acc_d[5:0];
 end
 
 // 94.5 MHz * 25 / 2268 = 25 MHz / 24 exactly (TP-022); * 8 / 189 = 4 MHz
@@ -136,7 +198,7 @@ always @(posedge clk) begin
     oki_cen <= 1'b0;
     if (sound_domain_reset) begin
         oki_cen_accum <= 12'd0;
-    end else if (pause_freeze) begin
+    end else if (oki_freeze) begin
         oki_cen_accum <= oki_cen_accum;
     end else if (oki_cen_accum >= oki_wrap - oki_inc) begin
         oki_cen_accum <= oki_cen_accum + oki_inc - oki_wrap;
@@ -144,6 +206,8 @@ always @(posedge clk) begin
     end else begin
         oki_cen_accum <= oki_cen_accum + oki_inc;
     end
+    if (ss_acc_we[2])
+        oki_cen_accum <= ss_acc_d;
 end
 
 // Hold reset through a complete OPM slot rotation before releasing the chip.
@@ -151,7 +215,7 @@ reg [5:0] ym_reset_count = 6'd0;
 always @(posedge clk or posedge sound_domain_reset) begin
     if (sound_domain_reset)
         ym_reset_count <= 6'd0;
-    else if (!pause_freeze && !ym_reset_count[5] && ym_cen_p1)
+    else if (!ym_freeze && !ym_reset_count[5] && ym_cen_p1)
         ym_reset_count <= ym_reset_count + 6'd1;
 end
 wire ym_reset = sound_domain_reset || !ym_reset_count[5];
@@ -169,7 +233,7 @@ always @(posedge clk or posedge sound_domain_reset) begin
         oki_reset_timer <= 14'd0;
         oki_reset <= 1'b1;
         oki_ready <= 1'b0;
-    end else if (!pause_freeze) begin
+    end else if (!oki_freeze) begin
         case (oki_reset_state)
             2'd0: begin
                 oki_reset <= 1'b0;
@@ -268,7 +332,16 @@ dogyuun_v25_cpu #(
     .halted            (debug_halted),
     .fault             (debug_fault),
     .debug_pc          (debug_pc),
-    .state_idle        (v25_state_idle)
+    .state_idle        (v25_state_idle),
+    .ss_req            (ss_v_req),
+    .ss_we             (ss_v_we),
+    .ss_a              (ss_v_a),
+    .ss_d              (ss_v_d),
+    .ss_q              (ss_v_q),
+    .ss_ack            (ss_v_ack),
+    .ss_bank_go        (ss_bank_go),
+    .ss_bank_keep      (ss_bank_keep),
+    .ss_bank_busy      (ss_bank_busy)
 );
 
 wire v25_mem_active = !v25_bus_mreq_n && !v25_bus_mstb_n;
@@ -372,25 +445,32 @@ end
 wire ym_sample;
 wire signed [15:0] ym_left;
 wire signed [15:0] ym_right;
-wire ym_chip_reset = ym_reset;
+wire ym_chip_reset = ym_reset || ss_ym_rst;
 
 dogyuun_opm u_ym2151 (
     .rst    (ym_chip_reset),
     .clk    (clk),
     .cen    (ym_cen),
-    .cs_n   (ym_cs_n),
-    .wr_n   (ym_wr_n),
-    .a0     (ym_host_a0),
-    .din    (ym_host_data),
+    .cs_n   (ss_ym_own ? !ss_ym_wr : ym_cs_n),
+    .wr_n   (ss_ym_own ? !ss_ym_wr : ym_wr_n),
+    .a0     (ss_ym_own ? ss_ym_a0 : ym_host_a0),
+    .din    (ss_ym_own ? ss_ym_d : ym_host_data),
     .dout   (ym_dout),
     .sample (ym_sample),
     .left   (ym_left),
-    .right  (ym_right)
+    .right  (ym_right),
+    .ss_sh  (ss_ym_sh),
+    .ss_si  (ss_ym_si),
+    .ss_so  (ss_ym_so),
+    .ss_srst(1'b0),
+    .ss_busy(ss_ym_busy),
+    .ss_phase(ss_ym_phase)
 );
 
 wire signed [13:0] oki_sound;
 wire oki_sample;
-wire oki_chip_reset = oki_reset;
+wire oki_chip_reset = oki_reset || ss_oki_rst;
+wire oki_ss_quiet, oki_ss_phase;
 jt6295 #(.INTERPOL(0)) u_oki6295 (
     .rst      (oki_chip_reset),
     .clk      (clk),
@@ -403,7 +483,13 @@ jt6295 #(.INTERPOL(0)) u_oki6295 (
     .rom_data (oki_rom_data),
     .rom_ok   (oki_rom_ok),
     .sound    (oki_sound),
-    .sample   (oki_sample)
+    .sample   (oki_sample),
+    .ss_scan  (ss_oki_scan),
+    .ss_gsh   (ss_oki_sh),
+    .ss_gi    (ss_oki_si),
+    .ss_go    (ss_oki_so),
+    .ss_quiet (oki_ss_quiet),
+    .ss_phase (oki_ss_phase)
 );
 
 wire signed [15:0] mixed_mono;
@@ -422,7 +508,7 @@ dogyuun_sound_mixer u_mixer (
     .mono       (mixed_mono)
 );
 
-assign snd_mono = pause ? 16'sd0 : mixed_mono;
+assign snd_mono = (pause || ss_held) ? 16'sd0 : mixed_mono;
 assign sample = ym_sample;
 assign debug_state_idle = v25_state_idle;
 wire state_idle = v25_state_idle &&
@@ -438,6 +524,37 @@ always @(posedge clk) begin
     else if (pause_quiescent)
         pause_held <= 1'b1;
 end
+
+// (a board with no OKI has no dead part to wait for)
+assign ss_oki_dead = oki_inc == 5'd0 || (oki_ss_phase && oki_ss_quiet);
+// A write leaves ym_write_pending some phiM clocks before the YM2151 takes
+// it and says busy (an address never does), so a state waits 15 periods more.
+reg [3:0] ym_recent = 4'd0;
+always @(posedge clk) begin
+    if (ym_write_pending)
+        ym_recent <= 4'd15;
+    else if (ym_cen_p1 && ym_recent != 4'd0)
+        ym_recent <= ym_recent - 4'd1;
+end
+assign ss_point = sound_ready && ss_ok && ss_oki_dead &&
+                  !ss_ym_busy && ym_recent == 4'd0 &&
+                  (state_idle || !v25_reset_n) &&
+                  !v25_cen && !ym_cen && !ym_cen_p1 && !oki_cen;
+always @(posedge clk) begin
+    if (ss_force)
+        ss_held <= 1'b1;
+    else if (sound_domain_reset || !ss_want)
+        ss_held <= 1'b0;
+    else if (ss_point)
+        ss_held <= 1'b1;
+end
+assign ss_frozen = ss_held;
+assign ss_ready = sound_ready;
+assign ss_v25_on = v25_reset_n;
+assign ss_v25_acc = v25_cen_accum;
+assign ss_ym_acc = ym_divider;
+assign ss_oki_acc = oki_cen_accum;
+assign ss_ym_p1 = ym_cen_p1;
 
 assign debug_v25_reset_n = v25_reset_n;
 assign debug_v25_cen = v25_cen;

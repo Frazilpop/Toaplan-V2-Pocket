@@ -19,7 +19,14 @@ module dogyuun_68k_cen (
     input            bus_busy,
     output reg       cpu_cen,
     output reg       cpu_cenb,
-    output reg       DTACKn
+    output reg       DTACKn,
+
+    // Save states: hold stops the enables where they stand; {the enables
+    // owed, the next one's phase, the accumulator} read and put back.
+    input            hold,
+    input            ss_we,
+    input      [24:0] ss_d,
+    output     [24:0] ss_q
 );
 
 localparam [7:0] DEN = 8'd189;
@@ -33,6 +40,7 @@ reg        cenb_seen;    // an enPhi2 has passed with /AS low (S2)
 wire [7:0] num2 = {num, 1'b0};
 wire       over = acc >= DEN - num2;
 wire       stall = cpu_cenb && !ASn && cenb_seen && DTACKn;
+assign     ss_q = {missing, phase, acc};
 wire       recover = ASn && !over && missing != 16'd0;
 
 always @(posedge clk) begin
@@ -42,6 +50,11 @@ always @(posedge clk) begin
         cpu_cen <= 1'b0;
         cpu_cenb <= 1'b0;
         missing <= 16'd0;
+    end else if (hold) begin
+        cpu_cen <= 1'b0;
+        cpu_cenb <= 1'b0;
+        if (ss_we)
+            {missing, phase, acc} <= ss_d;
     end else begin
         acc <= over ? acc + num2 - DEN : acc + num2;
         cpu_cen <= 1'b0;

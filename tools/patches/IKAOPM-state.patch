@@ -1,0 +1,712 @@
+diff --git a/src/IKAOPM.v b/src/IKAOPM.v
+index c7d4778..f43fddc 100644
+--- a/src/IKAOPM.v
++++ b/src/IKAOPM.v
+@@ -50,7 +50,18 @@ module IKAOPM #(parameter FULLY_SYNCHRONOUS = 1, parameter FAST_RESET = 0,
+     `ifdef IKAOPM_BUSY_FLAG_ENABLE
+     , output  wire            o_EMU_BUSY_FLAG
+     `endif 
++
++    //a save state's chain through everything that runs beside the registers: the timing generator,
++    //the timers, the envelopes' clock, the LFO and the noise (164 bits),
++    //and the write busy flag its clean point waits on; i_SS_RST clears the first 60 bits alone
++    , input   wire            i_SS_SH
++    , input   wire            i_SS_SI
++    , output  wire            o_SS_SO
++    , input   wire            i_SS_RST
++    , output  wire            o_SS_BUSY
++    , output  wire    [6:0]   o_SS_PHASE    //the timing generator's phase as it runs (IKAOPM_timinggen)
+ );
++wire            ss_tg_so, ss_timer_so, ss_eg_so, ss_lfo_so;
+ 
+ 
+ 
+@@ -200,7 +211,13 @@ IKAOPM_timinggen #(
+     .o_CYCLE_15_31              (cycle_15_31                ),
+ 
+     .o_CYCLE_29                 (cycle_29                   ),
+-    .o_CYCLE_06_22              (cycle_06_22                )
++    .o_CYCLE_06_22              (cycle_06_22                ),
++
++    .i_SS_SH                    (i_SS_SH                    ),
++    .i_SS_SI                    (i_SS_SI                    ),
++    .o_SS_SO                    (ss_tg_so                   ),
++    .i_SS_RST                   (i_SS_RST                   ),
++    .o_SS_PHASE                 (o_SS_PHASE                 )
+ );
+ 
+ 
+@@ -281,7 +298,9 @@ IKAOPM_reg #(
+ 
+     .i_REG_PHASE_CH6_C2         (reg_phase_ch6_c2           ),
+     .i_REG_ATTENLEVEL_CH8_C2    (reg_attenlevel_ch8_c2      ),
+-    .i_REG_OPDATA               (acc_opdata                 )
++    .i_REG_OPDATA               (acc_opdata                 ),
++
++    .o_WRITE_BUSY               (o_SS_BUSY                  )
+ );
+ 
+ 
+@@ -302,7 +321,12 @@ IKAOPM_noise NOISE (
+     .i_NOISE_ATTENLEVEL         (noise_attenlevel           ),
+ 
+     .o_ACC_NOISE                (acc_noise                  ),
+-    .o_LFO_NOISE                (lfo_noise                  )
++    .o_LFO_NOISE                (lfo_noise                  ),
++
++    .i_SS_SH                    (i_SS_SH                    ),
++    .i_SS_SI                    (ss_lfo_so                  ),
++    .o_SS_SO                    (o_SS_SO                    ),
++    .i_SS_RST                   (i_SS_RST                   )
+ );
+ 
+ 
+@@ -333,7 +357,12 @@ IKAOPM_lfo LFO (
+ 
+     .o_LFA                      (lfa                        ),
+     .o_LFP                      (lfp                        ),
+-    .o_REG_LFO_CLK              (reg_lfo_clk                )
++    .o_REG_LFO_CLK              (reg_lfo_clk                ),
++
++    .i_SS_SH                    (i_SS_SH                    ),
++    .i_SS_SI                    (ss_eg_so                   ),
++    .o_SS_SO                    (ss_lfo_so                  ),
++    .i_SS_RST                   (i_SS_RST                   )
+ );
+ 
+ 
+@@ -400,7 +429,12 @@ IKAOPM_eg EG (
+     .o_PG_PHASE_RST             (phase_rst                  ),
+     .o_OP_ATTENLEVEL            (op_attenlevel              ),
+     .o_NOISE_ATTENLEVEL         (noise_attenlevel           ),
+-    .o_REG_ATTENLEVEL_CH8_C2    (reg_attenlevel_ch8_c2      )
++    .o_REG_ATTENLEVEL_CH8_C2    (reg_attenlevel_ch8_c2      ),
++
++    .i_SS_SH                    (i_SS_SH                    ),
++    .i_SS_SI                    (ss_timer_so                ),
++    .o_SS_SO                    (ss_eg_so                   ),
++    .i_SS_RST                   (i_SS_RST                   )
+ );
+ 
+ 
+@@ -487,7 +521,12 @@ IKAOPM_timer TIMER (
+     .o_TIMERA_OVFL              (timera_ovfl                ),
+     .o_TIMERA_FLAG              (timera_flag                ),
+     .o_TIMERB_FLAG              (timerb_flag                ),
+-    .o_IRQ_n                    (o_IRQ_n                    )
++    .o_IRQ_n                    (o_IRQ_n                    ),
++
++    .i_SS_SH                    (i_SS_SH                    ),
++    .i_SS_SI                    (ss_tg_so                   ),
++    .o_SS_SO                    (ss_timer_so                ),
++    .i_SS_RST                   (i_SS_RST                   )
+ );
+ 
+ endmodule 
+\ No newline at end of file
+diff --git a/src/IKAOPM_modules/IKAOPM_eg.v b/src/IKAOPM_modules/IKAOPM_eg.v
+index c17c428..81cf6f4 100644
+--- a/src/IKAOPM_modules/IKAOPM_eg.v
++++ b/src/IKAOPM_modules/IKAOPM_eg.v
+@@ -36,8 +36,17 @@ module IKAOPM_eg (
+     output  wire            o_PG_PHASE_RST,
+     output  wire    [9:0]   o_OP_ATTENLEVEL, //envelope level
+     output  wire            o_NOISE_ATTENLEVEL, //envelope level(for noise module)
+-    output  wire            o_REG_ATTENLEVEL_CH8_C2 //noise envelope level
++    output  wire            o_REG_ATTENLEVEL_CH8_C2, //noise envelope level
++
++    //a save state's chain, 22 bits: the envelopes' clock, which free-runs beside the registers
++    input   wire            i_SS_SH,
++    input   wire            i_SS_SI,
++    output  wire            o_SS_SO,
++    input   wire            i_SS_RST
+ );
++wire            ss_c0;
++assign  o_SS_SO = timecntr_adder[1];
++
+ 
+ 
+ 
+@@ -71,16 +80,20 @@ reg             samplecntr_rst;
+ wire    [1:0]   samplecntr_q;
+ reg             third_sample;
+ 
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {samplecntr_rst, third_sample} <= {third_sample, i_SS_SI};
++end
++else if(!phi1ncen_n) begin
+     samplecntr_rst <= samplecntr_q[1];
+ 
+     third_sample <= samplecntr_q[1] | i_TEST_D0;
+ end
+ 
+-primitive_counter #(.WIDTH(2)) u_samplecntr (
++primitive_counter_ss #(.WIDTH(2)) u_samplecntr (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(i_CYCLE_31), .i_LD(1'b0), .i_RST((samplecntr_rst & i_CYCLE_31) | ~mrst_n),
+-    .i_D(2'd0), .o_Q(samplecntr_q), .o_CO()
++    .i_D(2'd0), .o_Q(samplecntr_q), .o_CO(),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(samplecntr_rst), .o_SS_SO(ss_c0), .i_SS_RST(i_SS_RST)
+ );
+ 
+ 
+@@ -111,7 +124,10 @@ reg     [14:0]  timecntr_sr; //this sr can hold 15-bit integer
+ reg             onebit_det, mrst_dlyd;
+ reg     [3:0]   conseczerobitcntr;
+ 
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {timecntr_adder, timecntr_sr} <= {timecntr_adder[0], timecntr_sr, ss_c0};
++end
++else if(!phi1ncen_n) begin
+     //adder
+     timecntr_adder <= mrst_n ? (((third_sample & i_CYCLE_01_TO_16) & (cycle_01_17 | timecntr_adder[1])) + timecntr_sr[0]) :
+                                 2'd0;
+diff --git a/src/IKAOPM_modules/IKAOPM_lfo.v b/src/IKAOPM_modules/IKAOPM_lfo.v
+index e588112..7ceaf53 100644
+--- a/src/IKAOPM_modules/IKAOPM_lfo.v
++++ b/src/IKAOPM_modules/IKAOPM_lfo.v
+@@ -32,8 +32,16 @@ module IKAOPM_lfo (
+     output  wire    [7:0]   o_LFP,
+     output  wire    [7:0]   o_LFA,
+ 
+-    output  wire            o_REG_LFO_CLK
++    output  wire            o_REG_LFO_CLK,
++
++    //a save state's chain, 57 bits: the counters and the phase, which free-run beside the registers
++    input   wire            i_SS_SH,
++    input   wire            i_SS_SI,
++    output  wire            o_SS_SO,
++    input   wire            i_SS_RST
+ );
++wire            ss_c0, ss_c1, ss_c2;
++
+ 
+ 
+ ///////////////////////////////////////////////////////////
+@@ -76,15 +84,19 @@ end
+ //counter
+ wire    [3:0]   prescaler_value;
+ wire            prescaler_cout;
+-primitive_counter #(.WIDTH(4)) u_lfo_prescaler (
++primitive_counter_ss #(.WIDTH(4)) u_lfo_prescaler (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(i_CYCLE_12_28), .i_LD(1'b0), .i_RST(~mrst_n),
+-    .i_D(4'd0), .o_Q(prescaler_value), .o_CO(prescaler_cout)
++    .i_D(4'd0), .o_Q(prescaler_value), .o_CO(prescaler_cout),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(i_SS_SI), .o_SS_SO(ss_c0), .i_SS_RST(i_SS_RST)
+ );
+ 
+ //cycle 2 / cout_z
+ reg             prescaler_cycle_2, prescaler_cout_z;
+-always @(posedge i_EMUCLK) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {prescaler_cycle_2, prescaler_cout_z} <= {prescaler_cout_z, ss_c0};
++end
++else begin
+     if(!phi1ncen_n) prescaler_cycle_2 <= prescaler_value == 4'd2;
+ 
+     if(!phi1ncen_n) prescaler_cout_z <= prescaler_cout;
+@@ -136,7 +148,10 @@ end
+ 
+ //locntr cnt up signal
+ reg             locntr_cnt;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    locntr_cnt <= prescaler_cycle_2;
++end
++else if(!phi1ncen_n) begin
+     locntr_cnt <= prescaler_cout_z | i_TEST_D3; //de morgan
+ end
+ 
+@@ -144,7 +159,10 @@ end
+ wire            locntr_cout;
+ reg             locntr_cout_z, freq_update;
+ reg             locntr_ld;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {locntr_cout_z, freq_update, locntr_ld} <= {freq_update, locntr_ld, locntr_cnt};
++end
++else if(!phi1ncen_n) begin
+     locntr_cout_z <= locntr_cout;
+     freq_update <= i_LFRQ_UPDATE;
+ 
+@@ -152,10 +170,11 @@ always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
+ end
+ 
+ //define locntr
+-primitive_counter #(.WIDTH(15)) u_lfo_locntr (
++primitive_counter_ss #(.WIDTH(15)) u_lfo_locntr (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(locntr_cnt), .i_LD(locntr_ld), .i_RST(~mrst_n),
+-    .i_D(lfolut_dout), .o_Q(), .o_CO(locntr_cout)
++    .i_D(lfolut_dout), .o_Q(), .o_CO(locntr_cout),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(locntr_cout_z), .o_SS_SO(ss_c1), .i_SS_RST(i_SS_RST)
+ );
+ 
+ 
+@@ -166,7 +185,10 @@ primitive_counter #(.WIDTH(15)) u_lfo_locntr (
+ 
+ //hicntr cout delay
+ reg             locntr_cout_step1, locntr_cout_step2;
+-always @(posedge i_EMUCLK) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {locntr_cout_step1, locntr_cout_step2} <= {locntr_cout_step2, ss_c1};
++end
++else begin
+     if(!phi1pcen_n) if(cycle_15_31) locntr_cout_step1 <= locntr_cout_z;
+ 
+     if(!phi1pcen_n) if(i_CYCLE_05_21) locntr_cout_step2 <= locntr_cout_step1; //use positive edge
+@@ -175,21 +197,28 @@ end
+ //hicntr cnt up and output decoder enable
+ reg             hicntr_cnt;
+ wire            hicntr_decode_en = (cycle_13_29 & locntr_cout_step2); //de morgan
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    hicntr_cnt <= locntr_cout_step1;
++end
++else if(!phi1ncen_n) begin
+     hicntr_cnt <= hicntr_decode_en;
+ end
+ 
+ //counter
+ wire    [3:0]  hicntr_value;
+-primitive_counter #(.WIDTH(4)) u_lfo_hicntr (
++primitive_counter_ss #(.WIDTH(4)) u_lfo_hicntr (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(hicntr_cnt), .i_LD(1'b0), .i_RST(~mrst_n),
+-    .i_D(4'd0), .o_Q(hicntr_value), .o_CO()
++    .i_D(4'd0), .o_Q(hicntr_value), .o_CO(),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(hicntr_cnt), .o_SS_SO(ss_c2), .i_SS_RST(i_SS_RST)
+ );
+ 
+ //hicntr complete flag
+ reg             hicntr_complete; //use positive edge
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    hicntr_complete <= ss_c2;
++end
++else if(!phi1ncen_n) begin
+     if(hicntr_decode_en) begin //decode locntr value only when decode_en == 1
+         casez(hicntr_value)
+             4'b???0: hicntr_complete <= i_LFRQ[3];
+@@ -211,7 +240,10 @@ end
+ 
+ reg             lfo_clk;
+ assign  o_REG_LFO_CLK = lfo_clk;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    lfo_clk <= hicntr_complete;
++end
++else if(!phi1ncen_n) begin
+     lfo_clk <= |{locntr_cout, hicntr_complete, i_TEST_D2};
+ end
+ 
+@@ -224,7 +256,10 @@ end
+ //The original one used dynamic D-latch to latch lfo_clk
+ //I reused the signal above to eliminate a latch.
+ reg             lfo_clk_latched = 1'b0; //dynamic d latch
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    lfo_clk_latched <= lfo_clk;
++end
++else if(!phi1ncen_n) begin
+     if(cycle_14_30) lfo_clk_latched <= |{locntr_cout, hicntr_complete, i_TEST_D2};
+ end
+ 
+@@ -263,6 +298,7 @@ wire    [1:0]   phase_acc_fa;
+ reg             phase_acc_fa_prev_carry = 1'b0;
+ always @(posedge i_EMUCLK or negedge mrst_n) begin //async reset
+     if(!mrst_n) phase_acc_fa_prev_carry <= 1'b0;
++    else if(i_SS_SH) phase_acc_fa_prev_carry <= lfo_clk_latched;
+     else begin
+         if(!phi1ncen_n) phase_acc_fa_prev_carry <= phase_acc_fa[1]; //store previous carry(serial full adder)
+     end
+@@ -287,10 +323,14 @@ assign  phase_acc_fa = phase_acc_fa_a + phase_acc_fa_b + phase_acc_fa_cin;
+ 
+ //noise input
+ reg             noise_input_z, noise_stream;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {noise_input_z, noise_stream} <= {noise_stream, phase_acc[15]};
++end
++else if(!phi1ncen_n) begin
+     noise_input_z <= i_LFO_NOISE;
+     noise_stream <= lfo_clk_latched & noise_input_z; //de morgan
+ end
++assign  o_SS_SO = noise_input_z;
+ 
+ //phase accumulator input
+ wire            phase_acc_input = phase_acc_fa[0] | (wfsel_noise & noise_stream);
+@@ -298,6 +338,7 @@ wire            phase_acc_input = phase_acc_fa[0] | (wfsel_noise & noise_stream)
+ //shift accumulator
+ always @(posedge i_EMUCLK or negedge mrst_n) begin //async reset
+     if(!mrst_n) phase_acc <= 16'h0;
++    else if(i_SS_SH) phase_acc <= {phase_acc[14:0], phase_acc_fa_prev_carry};
+     else begin
+         if(!phi1ncen_n) begin
+             phase_acc[15] <= phase_acc_input;
+diff --git a/src/IKAOPM_modules/IKAOPM_noise.v b/src/IKAOPM_modules/IKAOPM_noise.v
+index a68bf96..5db49b3 100644
+--- a/src/IKAOPM_modules/IKAOPM_noise.v
++++ b/src/IKAOPM_modules/IKAOPM_noise.v
+@@ -21,8 +21,16 @@ module IKAOPM_noise (
+ 
+     //output data
+     output  wire    [13:0]  o_ACC_NOISE,
+-    output  wire            o_LFO_NOISE
++    output  wire            o_LFO_NOISE,
++
++    //a save state's chain, 25 bits: the noise generator, which free-runs beside the registers
++    input   wire            i_SS_SH,
++    input   wire            i_SS_SI,
++    output  wire            o_SS_SO,
++    input   wire            i_SS_RST
+ );
++wire            ss_c0;
++
+ 
+ 
+ 
+@@ -42,15 +50,19 @@ wire            mrst_n = i_MRST_n;
+ 
+ wire    [4:0]   noise_freqgen_value;
+ reg             noise_update, noise_update_z;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {noise_update, noise_update_z} <= {noise_update_z, i_SS_SI};
++end
++else if(!phi1ncen_n) begin
+     noise_update <= (noise_freqgen_value == ~i_NFRQ);
+     noise_update_z <= noise_update;
+ end
+ 
+-primitive_counter #(.WIDTH(5)) u_noise_freqgen (
++primitive_counter_ss #(.WIDTH(5)) u_noise_freqgen (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(i_CYCLE_15_31), .i_LD(1'b0), .i_RST(~mrst_n | (noise_update & i_CYCLE_15_31)),
+-    .i_D(5'd0), .o_Q(noise_freqgen_value), .o_CO()
++    .i_D(5'd0), .o_Q(noise_freqgen_value), .o_CO(),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(noise_update), .o_SS_SO(ss_c0), .i_SS_RST(i_SS_RST)
+ );
+ 
+ 
+@@ -62,7 +74,10 @@ primitive_counter #(.WIDTH(5)) u_noise_freqgen (
+ reg     [15:0]  noise_lfsr;
+ reg             xor_flag;
+ wire            xor_fdbk = (xor_flag ^ noise_lfsr[2]) | (noise_lfsr == 16'h0000 && xor_flag == 1'b0);
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_SH) begin
++    {xor_flag, noise_lfsr} <= {noise_lfsr, ss_c0};
++end
++else if(!phi1ncen_n) begin
+     noise_lfsr[15] <= !mrst_n ? 1'b0 : 
+                                 noise_update_z ? xor_fdbk : noise_lfsr[0];
+     noise_lfsr[14:0] <= noise_lfsr[15:1];
+@@ -71,6 +86,8 @@ always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
+                            noise_update_z ? noise_lfsr[0] : xor_flag;
+ end
+ 
++assign  o_SS_SO = xor_flag;
++
+ wire            noise_serial = noise_lfsr[1];
+ assign  o_LFO_NOISE = noise_serial;
+ 
+diff --git a/src/IKAOPM_modules/IKAOPM_primitives.v b/src/IKAOPM_modules/IKAOPM_primitives.v
+index 8df91ec..b08b971 100644
+--- a/src/IKAOPM_modules/IKAOPM_primitives.v
++++ b/src/IKAOPM_modules/IKAOPM_primitives.v
+@@ -245,4 +245,62 @@ always @(posedge i_EMUCLK) if(!i_CEN_n) begin
+ end
+ 
+ 
+-endmodule
+\ No newline at end of file
++endmodule
++
++// primitive_counter with a save state's chain through it (WIDTH + 1 bits: si, the carry DFF, the
++// counter from bit 0 up, so): ss_sh shifts a bit a clock, ahead of everything; ss_rst clears it
++module primitive_counter_ss #(parameter WIDTH = 4 ) (
++    input   wire                    i_EMUCLK,
++    input   wire                    i_PCEN_n,
++    input   wire                    i_NCEN_n,
++
++    input   wire                    i_CNT,
++    input   wire                    i_LD,
++    input   wire                    i_RST,
++
++    input   wire    [WIDTH-1:0]     i_D,
++    output  wire    [WIDTH-1:0]     o_Q,
++    output  wire                    o_CO,
++
++    input   wire                    i_SS_SH,
++    input   wire                    i_SS_SI,
++    output  wire                    o_SS_SO,
++    input   wire                    i_SS_RST
++);
++
++localparam COUNTER_MAX = (2**WIDTH) - 1;
++reg     [WIDTH-1:0]     counter;
++reg                     counter_full;
++
++always @(posedge i_EMUCLK) begin
++    if(i_SS_RST) begin
++        counter <= {WIDTH{1'b0}};
++        counter_full <= 1'b0;
++    end
++    else if(i_SS_SH) begin
++        {counter, counter_full} <= {counter[WIDTH-2:0], counter_full, i_SS_SI};
++    end
++    else begin
++        if(!i_PCEN_n) begin
++            if(i_RST) counter <= {WIDTH{1'b0}};
++            else begin
++                if(i_LD) counter <= i_D;
++                else begin
++                    if(i_CNT) begin
++                        counter <= (counter == COUNTER_MAX) ? {WIDTH{1'b0}} : counter + {{(WIDTH - 1){1'b0}}, 1'b1};
++                    end
++                end
++            end
++        end
++
++        if(!i_NCEN_n) begin
++            counter_full <= counter == COUNTER_MAX;
++        end
++    end
++end
++
++assign  o_CO = counter_full & i_CNT;
++assign  o_Q = counter;
++assign  o_SS_SO = counter[WIDTH-1];
++
++endmodule
+diff --git a/src/IKAOPM_modules/IKAOPM_reg.v b/src/IKAOPM_modules/IKAOPM_reg.v
+index 52505ee..db8fb7a 100644
+--- a/src/IKAOPM_modules/IKAOPM_reg.v
++++ b/src/IKAOPM_modules/IKAOPM_reg.v
+@@ -86,7 +86,10 @@ module IKAOPM_reg #(parameter USE_BRAM_FOR_D32REG = 0, parameter FULLY_SYNCHRONO
+     //input data for LSI test via bus registers
+     input   wire            i_REG_PHASE_CH6_C2,
+     input   wire            i_REG_ATTENLEVEL_CH8_C2,
+-    input   wire    [13:0]  i_REG_OPDATA
++    input   wire    [13:0]  i_REG_OPDATA,
++
++    //a save state's clean point waits for a register write to be over
++    output  wire            o_WRITE_BUSY
+ );
+ 
+ 
+@@ -775,6 +778,7 @@ end
+ ////
+ 
+ wire        [7:0]   internal_data = o_TEST[7] ? {i_REG_PHASE_CH6_C2, i_REG_ATTENLEVEL_CH8_C2, i_REG_OPDATA[13:8]} : i_REG_OPDATA[7:0];
++assign  o_WRITE_BUSY = write_busy;
+ assign  o_D = o_TEST[6] ? internal_data : {write_busy, 5'b00000, i_TIMERB_FLAG, i_TIMERA_FLAG};
+ 
+ assign  o_D_OE = ~|{~mrst_n, ~i_A0, i_RD_n, i_CS_n};
+diff --git a/src/IKAOPM_modules/IKAOPM_timer.v b/src/IKAOPM_modules/IKAOPM_timer.v
+index 39fad29..a1880f1 100644
+--- a/src/IKAOPM_modules/IKAOPM_timer.v
++++ b/src/IKAOPM_modules/IKAOPM_timer.v
+@@ -28,8 +28,15 @@ module IKAOPM_timer (
+     output  wire            o_TIMERA_OVFL,
+     output  reg             o_TIMERA_FLAG,
+     output  reg             o_TIMERB_FLAG,
+-    output  reg             o_IRQ_n
++    output  reg             o_IRQ_n,
++
++    //a save state's chain, 38 bits: the timers, their prescaler and flags (ss_rst clears them alone)
++    input   wire            i_SS_SH,
++    input   wire            i_SS_SI,
++    output  wire            o_SS_SO,
++    input   wire            i_SS_RST
+ );
++wire            ss_c0, ss_c1, ss_c2;
+ 
+ 
+ 
+@@ -49,7 +56,13 @@ wire            mrst_n = i_MRST_n;
+ 
+ reg             timera_cnt, timera_ld, timera_rst, timera_ovfl_z;
+ wire            timera_ovfl;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    {timera_cnt, timera_ld, timera_rst, timera_ovfl_z} <= 4'b0000;
++end
++else if(i_SS_SH) begin
++    {timera_cnt, timera_ld, timera_rst, timera_ovfl_z} <= {timera_ld, timera_rst, timera_ovfl_z, i_SS_SI};
++end
++else if(!phi1ncen_n) begin
+     timera_cnt <= (i_CYCLE_31 & i_TIMERA_RUN) | i_TEST_D2;
+     timera_ld  <= (i_TIMERA_RUN & timera_rst) | timera_ovfl_z; //run reg postive edge detector
+     timera_rst <= ~i_TIMERA_RUN;
+@@ -57,10 +70,11 @@ always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
+     timera_ovfl_z <= timera_ovfl;
+ end
+ 
+-primitive_counter #(.WIDTH(10)) u_timera (
++primitive_counter_ss #(.WIDTH(10)) u_timera (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(timera_cnt), .i_LD(timera_ld), .i_RST(~mrst_n | timera_rst),
+-    .i_D({i_CLKA1, i_CLKA2}), .o_Q(), .o_CO(timera_ovfl)
++    .i_D({i_CLKA1, i_CLKA2}), .o_Q(), .o_CO(timera_ovfl),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(timera_cnt), .o_SS_SO(ss_c0), .i_SS_RST(i_SS_RST)
+ );
+ 
+ assign  o_TIMERA_OVFL = timera_ld; //for CSM
+@@ -74,22 +88,35 @@ assign  o_TIMERA_OVFL = timera_ld; //for CSM
+ //Prescaler
+ reg             timerb_prescaler_cnt, timerb_prescaler_ovfl_z;
+ wire            timerb_prescaler_ovfl;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    {timerb_prescaler_cnt, timerb_prescaler_ovfl_z} <= 2'b00;
++end
++else if(i_SS_SH) begin
++    {timerb_prescaler_cnt, timerb_prescaler_ovfl_z} <= {timerb_prescaler_ovfl_z, ss_c0};
++end
++else if(!phi1ncen_n) begin
+     timerb_prescaler_ovfl_z <= timerb_prescaler_ovfl; //save carry
+ 
+     timerb_prescaler_cnt <= i_CYCLE_31;
+ end
+ 
+-primitive_counter #(.WIDTH(4)) u_timerb_prescaler (
++primitive_counter_ss #(.WIDTH(4)) u_timerb_prescaler (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(timerb_prescaler_cnt), .i_LD(1'b0), .i_RST(~mrst_n),
+-    .i_D(4'd0), .o_Q(), .o_CO(timerb_prescaler_ovfl)
++    .i_D(4'd0), .o_Q(), .o_CO(timerb_prescaler_ovfl),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(timerb_prescaler_cnt), .o_SS_SO(ss_c1), .i_SS_RST(i_SS_RST)
+ );
+ 
+ //Timer B
+ reg             timerb_cnt, timerb_ld, timerb_rst, timerb_ovfl_z;
+ wire            timerb_ovfl;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    {timerb_cnt, timerb_ld, timerb_rst, timerb_ovfl_z} <= 4'b0000;
++end
++else if(i_SS_SH) begin
++    {timerb_cnt, timerb_ld, timerb_rst, timerb_ovfl_z} <= {timerb_ld, timerb_rst, timerb_ovfl_z, ss_c1};
++end
++else if(!phi1ncen_n) begin
+     timerb_cnt <= (timerb_prescaler_ovfl_z & i_TIMERB_RUN) | i_TEST_D2;
+     timerb_ld  <= (i_TIMERB_RUN & timerb_rst) | timerb_ovfl_z; //run reg postive edge detector
+     timerb_rst <= ~i_TIMERB_RUN;
+@@ -97,10 +124,11 @@ always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
+     timerb_ovfl_z <= timerb_ovfl;
+ end
+ 
+-primitive_counter #(.WIDTH(8)) u_timerb (
++primitive_counter_ss #(.WIDTH(8)) u_timerb (
+     .i_EMUCLK(i_EMUCLK), .i_PCEN_n(phi1pcen_n), .i_NCEN_n(phi1ncen_n),
+     .i_CNT(timerb_cnt), .i_LD(timerb_ld), .i_RST(~mrst_n | timerb_rst),
+-    .i_D(i_CLKB), .o_Q(), .o_CO(timerb_ovfl)
++    .i_D(i_CLKB), .o_Q(), .o_CO(timerb_ovfl),
++    .i_SS_SH(i_SS_SH), .i_SS_SI(timerb_cnt), .o_SS_SO(ss_c2), .i_SS_RST(i_SS_RST)
+ );
+ 
+ 
+@@ -109,7 +137,13 @@ primitive_counter #(.WIDTH(8)) u_timerb (
+ //////  Flag and IRQ generator
+ ////
+ 
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    {o_TIMERA_FLAG, o_TIMERB_FLAG, o_IRQ_n} <= 3'b001;
++end
++else if(i_SS_SH) begin
++    {o_TIMERA_FLAG, o_TIMERB_FLAG, o_IRQ_n} <= {o_TIMERB_FLAG, o_IRQ_n, ss_c2};
++end
++else if(!phi1ncen_n) begin
+     if(~mrst_n || i_TIMERA_FRST) begin
+         o_TIMERA_FLAG <= 1'b0;
+     end
+@@ -129,4 +163,6 @@ always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
+     o_IRQ_n <= ~(o_TIMERA_FLAG | o_TIMERB_FLAG);
+ end
+ 
++assign  o_SS_SO = o_TIMERA_FLAG;
++
+ endmodule
+\ No newline at end of file
+diff --git a/src/IKAOPM_modules/IKAOPM_timinggen.v b/src/IKAOPM_modules/IKAOPM_timinggen.v
+index df1b89f..c4439dd 100644
+--- a/src/IKAOPM_modules/IKAOPM_timinggen.v
++++ b/src/IKAOPM_modules/IKAOPM_timinggen.v
+@@ -43,7 +43,17 @@ module IKAOPM_timinggen #(parameter FULLY_SYNCHRONOUS = 1, parameter FAST_RESET
+     output  reg             o_CYCLE_15_31,
+ 
+     output  reg             o_CYCLE_29,
+-    output  reg             o_CYCLE_06_22
++    output  reg             o_CYCLE_06_22,
++
++    //a save state's chain, 22 bits: phi1's phase, the cycle counter and its decodes (ss_rst clears
++    //them alone)
++    input   wire            i_SS_SH,
++    input   wire            i_SS_SI,
++    output  wire            o_SS_SO,
++    input   wire            i_SS_RST,
++    //phi1's phase and the cycle counter as they run: the register rotors turn with the counter, so a
++    //load lets go only when the counter running is the one it puts back
++    output  wire    [6:0]   o_SS_PHASE
+ );
+ 
+ ///////////////////////////////////////////////////////////
+@@ -186,7 +196,13 @@ if(FAST_RESET == 0) begin : FAST_RESET_0_phi1gen
+     end
+ end
+ else begin : FAST_RESET_1_phi1gen
+-    always @(posedge i_EMUCLK) if(!(i_phiM_PCEN_n & i_IC_n)) begin
++    always @(posedge i_EMUCLK) if(i_SS_RST) begin
++        phi1p <= 1'b1; phi1n <= 1'b1;
++    end
++    else if(i_SS_SH) begin
++        {phi1p, phi1n} <= {phi1n, i_SS_SI};
++    end
++    else if(!(i_phiM_PCEN_n & i_IC_n)) begin
+         if(phi1_init)   begin phi1p <= 1'b1;   phi1n <= 1'b1;  end //reset
+         else            begin phi1p <= ~phi1p; phi1n <= phi1p; end //toggle
+     end
+@@ -221,7 +237,14 @@ endgenerate
+ //
+ 
+ reg     [4:0]   timinggen_cntr = 5'h0;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++assign  o_SS_PHASE = {phi1p, phi1n, timinggen_cntr};
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    timinggen_cntr <= 5'h0;
++end
++else if(i_SS_SH) begin
++    timinggen_cntr <= {timinggen_cntr[3:0], phi1p};
++end
++else if(!phi1ncen_n) begin
+     if(!mrst_n) begin
+         timinggen_cntr <= 5'h0;
+     end
+@@ -237,7 +260,21 @@ end
+ //  decoder
+ //
+ 
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++wire    [14:0]  ss_dec = {o_CYCLE_01, o_CYCLE_31, o_CYCLE_12_28, o_CYCLE_05_21, o_CYCLE_BYTE, o_CYCLE_05,
++                          o_CYCLE_10, o_CYCLE_03, o_CYCLE_00_16, o_CYCLE_01_TO_16, o_CYCLE_04_12_20_28,
++                          o_CYCLE_29, o_CYCLE_06_22, o_CYCLE_12, o_CYCLE_15_31};
++assign  o_SS_SO = o_CYCLE_01;
++always @(posedge i_EMUCLK) if(i_SS_RST) begin
++    {o_CYCLE_01, o_CYCLE_31, o_CYCLE_12_28, o_CYCLE_05_21, o_CYCLE_BYTE, o_CYCLE_05,
++     o_CYCLE_10, o_CYCLE_03, o_CYCLE_00_16, o_CYCLE_01_TO_16, o_CYCLE_04_12_20_28,
++     o_CYCLE_29, o_CYCLE_06_22, o_CYCLE_12, o_CYCLE_15_31} <= 15'd0;
++end
++else if(i_SS_SH) begin
++    {o_CYCLE_01, o_CYCLE_31, o_CYCLE_12_28, o_CYCLE_05_21, o_CYCLE_BYTE, o_CYCLE_05,
++     o_CYCLE_10, o_CYCLE_03, o_CYCLE_00_16, o_CYCLE_01_TO_16, o_CYCLE_04_12_20_28,
++     o_CYCLE_29, o_CYCLE_06_22, o_CYCLE_12, o_CYCLE_15_31} <= {ss_dec[13:0], timinggen_cntr[4]};
++end
++else if(!phi1ncen_n) begin
+     //REG
+     o_CYCLE_01          <= timinggen_cntr == 5'd0;
+     o_CYCLE_31          <= timinggen_cntr == 5'd30;

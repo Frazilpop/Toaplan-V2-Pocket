@@ -46,6 +46,7 @@ module jtframe_rom_2slots #(parameter
 )(
     input               rst,
     input               clk,
+    input               clr,      // save states: the slots' caches emptied
 
     input  [SLOT0_AW-1:0] slot0_addr,
     input  [SLOT1_AW-1:0] slot1_addr,
@@ -87,7 +88,7 @@ jtframe_romrq #(.SDRAMW(SDRAMW),.AW(SLOT0_AW),.DW(SLOT0_DW),
 u_slot0(
     .rst       ( rst                    ),
     .clk       ( clk                    ),
-    .clr       ( 1'b0                   ),
+    .clr       ( clr                    ),
     .offset    ( offset0                ),
     .addr      ( slot0_addr             ),
     .addr_ok   ( slot0_cs               ),
@@ -107,7 +108,7 @@ jtframe_romrq #(.SDRAMW(SDRAMW),.AW(SLOT1_AW),.DW(SLOT1_DW),
 u_slot1(
     .rst       ( rst                    ),
     .clk       ( clk                    ),
-    .clr       ( 1'b0                   ),
+    .clr       ( clr                    ),
     .offset    ( offset1                ),
     .addr      ( slot1_addr             ),
     .addr_ok   ( slot1_cs               ),

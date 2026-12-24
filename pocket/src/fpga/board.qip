@@ -1,7 +1,7 @@
 # The board's RTL and its SDRAM controller: everything dogyuun_game needs that
 # is not part of the Pocket shell. ap_core.qsf pulls it in whole. Keep in step
 # with the Makefile's lint list and sim/batsugun/build.sh, which compile the
-# same files (with fx68k's hdl/verilator/ variant instead).
+# same files (fx68k's with its nanocode struct packed, for Verilator).
 #
 # Paths are relative to this file (pocket/src/fpga), via $::quartus(qip_path),
 # so the list works from any project that includes it.

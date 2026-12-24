@@ -34,6 +34,7 @@ module jtframe_rom_1slot #(parameter
 )(
     input               rst,
     input               clk,
+    input               clr,      // save states: the slot's cache emptied
 
     input  [SLOT0_AW-1:0] slot0_addr,
 
@@ -63,6 +64,7 @@ jtframe_rom_2slots #(
 ) u_2slots(
     .rst    ( rst       ),
     .clk    ( clk       ),
+    .clr    ( clr       ),
 
     .slot0_addr( slot0_addr ),
     .slot1_addr(            ),

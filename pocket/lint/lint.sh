@@ -19,6 +19,8 @@ out=$(mktemp)
 anz=$(mktemp -d)
 trap 'rm -rf "$out" "$anz"' EXIT
 sed 's/ -:n\]/ -:(n>0?n:1)]/g' "$fpga/analogizer/scandoubler.v" > "$anz/scandoubler_lint.v"
+# fx68k's nanocode struct packed, as sim/batsugun/build.sh has it
+sed 's/^typedef struct {/typedef struct packed {/' "$tp/fx68k/hdl/fx68k.sv" > "$anz/fx68k.sv"
 verilator --lint-only -Wall -Wno-fatal --top-module core_top \
   -Wno-DECLFILENAME -Wno-MULTITOP \
   -DJTFRAME_BUTTONS=3 -DJTFRAME_MCLK=48000000 \
@@ -33,7 +35,7 @@ verilator --lint-only -Wall -Wno-fatal --top-module core_top \
   "$repo"/rtl/sound/v25_compact/*.sv \
   "$j"/ram/*.v "$j/sdram/jtframe_rom_1slot.v" "$j/sdram/jtframe_rom_2slots.v" \
   "$j"/sdram/jtframe_romrq*.v "$j/sdram/jtframe_ramslot_ctrl.v" "$j"/sdram/jtframe_sdram64*.v \
-  "$tp"/fx68k/hdl/verilator/*.sv "$tp"/jt6295/hdl/*.v \
+  "$anz/fx68k.sv" "$tp"/fx68k/hdl/fx68kAlu.sv "$tp"/fx68k/hdl/uaddrPla.sv "$tp"/jt6295/hdl/*.v \
   "$tp/IKAOPM/src/IKAOPM.v" "$tp"/IKAOPM/src/IKAOPM_modules/*.v \
   "$fpga/core/pocket_sync.sv" "$fpga/core/pocket_rom_loader.sv" \
   "$fpga/core/pocket_video.sv" "$fpga/core/pocket_diag.sv" "$fpga/core/pocket_nvram.sv" \

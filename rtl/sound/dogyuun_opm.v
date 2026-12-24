@@ -13,7 +13,18 @@ module dogyuun_opm (
     output             [7:0]  dout,
     output                    sample,
     output signed      [15:0] left,
-    output signed      [15:0] right
+    output signed      [15:0] right,
+
+    // Save states (tools/patches/IKAOPM-state.patch): all that runs
+    // beside the registers in a 164-bit chain (the timing generator, the timers,
+    // the envelopes' clock, the LFO, the noise), a write still being taken, and
+    // the timing generator's phase as it runs. With cen held.
+    input                     ss_sh,
+    input                     ss_si,
+    output                    ss_so,
+    input                     ss_srst,
+    output                    ss_busy,
+    output             [6:0]  ss_phase
 );
 
 wire sample_left;
@@ -46,7 +57,13 @@ IKAOPM #(
     .o_EMU_R         ( right        ),
     .o_EMU_L_SAMPLE  ( sample_left  ),
     .o_EMU_L_EX      (              ),
-    .o_EMU_L         ( left         )
+    .o_EMU_L         ( left         ),
+    .i_SS_SH         ( ss_sh        ),
+    .i_SS_SI         ( ss_si        ),
+    .o_SS_SO         ( ss_so        ),
+    .i_SS_RST        ( ss_srst      ),
+    .o_SS_BUSY       ( ss_busy      ),
+    .o_SS_PHASE      ( ss_phase     )
 );
 
 // IKAOPM updates the other channel before the selected channel strobe.

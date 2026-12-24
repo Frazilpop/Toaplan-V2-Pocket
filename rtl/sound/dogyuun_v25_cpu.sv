@@ -54,7 +54,28 @@ module dogyuun_v25_cpu #(
     output            halted,
     output            fault,
     output     [19:0] debug_pc,
-    output            state_idle
+    output            state_idle,
+
+    // Save states: a third user of the internal bus, for a V25 whose enables
+    // stand still between two instructions. A word at an even internal
+    // address (000-0ff the RAM, 100-1ff the registers), held until ss_ack,
+    // which stays until ss_req drops. It reads and writes the latches the
+    // V25's own reads do not show, and at 120-12b, which the V25 has nothing
+    // at, what has no address of its own: 120 IP, 122 the flags, 124
+    // {the fault, the instruction gap, the active bank}, 128 and 12a the timer.
+    // ss_bank_go loads the active bank through the bank switch's engine, with
+    // one enable of its own: from the CPU's own registers (ss_bank_keep: a
+    // save, whose queue is then as empty as a load's), or from the RAM, IP
+    // and the flags as written (a load).
+    input             ss_req,
+    input             ss_we,
+    input      [8:0]  ss_a,
+    input      [15:0] ss_d,
+    output reg [15:0] ss_q,
+    output            ss_ack,
+    input             ss_bank_go,
+    input             ss_bank_keep,
+    output reg        ss_bank_busy
 );
 
 localparam [4:0]
@@ -85,7 +106,8 @@ localparam [3:0]
     BUS_DROP_CPU       = 4'd6,
     BUS_ACK_EXT        = 4'd7,
     BUS_DROP_EXT       = 4'd8,
-    BUS_EXT_WAIT3      = 4'd9;
+    BUS_EXT_WAIT3      = 4'd9,
+    BUS_ACK_SS         = 4'd10;
 
 localparam [2:0]
     LOAD_PREP_NONE     = 3'd0,
@@ -241,6 +263,7 @@ wire        ext_ready;
 reg  [3:0]  bus_state;
 reg  [4:0]  bus_wait_phase;
 reg         txn_ext;
+reg         txn_ss;
 reg         txn_write;
 reg         txn_word;
 reg         txn_io;
@@ -278,7 +301,8 @@ wire base_arch_load = escape_timing_done &&
                       escape_state == ESC_LOAD_COMMIT &&
                       !load_prepare_pending;
 wire cpu_arch_load = base_arch_load;
-wire cpu_clock_enable = clock_enable;
+reg  ss_step = 1'b0;             // the one enable of ss_bank_go's load
+wire cpu_clock_enable = clock_enable || ss_step;
 wire bus_phase_advance = !BUS_PHASES_USE_CEN || clock_enable;
 wire txn_sound_write = txn_write && (tp023 ?
                        (txn_addr == 20'h04000 ||
@@ -399,6 +423,7 @@ assign bus_iostb_n = ~(bus_external_active && txn_io);
 assign ext_din = txn_din;
 assign ext_ready = bus_state == BUS_ACK_EXT;
 assign cpu_ready = bus_state == BUS_ACK_CPU;
+assign ss_ack = bus_state == BUS_ACK_SS;
 
 wire [8:0] int_index0 = txn_addr[8:0];
 wire [8:0] int_index1 = txn_addr[8:0] + 9'd1;
@@ -485,6 +510,36 @@ function automatic [7:0] internal_read_byte;
                 default: internal_read_byte = 8'h00;
             endcase
         end
+    end
+endfunction
+
+// What a save reads: the latches themselves where the V25 reads its pins, and
+// the words at 120-12b.
+function automatic [7:0] ss_read_byte;
+    input [8:0] index;
+    input [7:0] cpu_byte;
+    begin
+        case (index)
+            9'h100: ss_read_byte = p0_latch;
+            9'h101: ss_read_byte = pm0_reg;
+            9'h108: ss_read_byte = p1_latch;
+            9'h109: ss_read_byte = pm1_reg;
+            9'h110: ss_read_byte = p2_latch;
+            9'h111: ss_read_byte = pm2_reg;
+            9'h138: ss_read_byte = 8'h00;
+            9'h13b: ss_read_byte = pmt_reg;
+            9'h120: ss_read_byte = load_prepare_ip[7:0];
+            9'h121: ss_read_byte = load_prepare_ip[15:8];
+            9'h122: ss_read_byte = load_prepare_flags[7:0];
+            9'h123: ss_read_byte = load_prepare_flags[15:8];
+            9'h124: ss_read_byte = {instruction_gap_count, active_bank};
+            9'h125: ss_read_byte = {7'd0, fault_latch};
+            9'h128: ss_read_byte = timer_count[7:0];
+            9'h129: ss_read_byte = timer_count[15:8];
+            9'h12a: ss_read_byte = timer_count[23:16];
+            9'h12b: ss_read_byte = timer_count[31:24];
+            default: ss_read_byte = cpu_byte;
+        endcase
     end
 endfunction
 
@@ -709,7 +764,8 @@ task automatic apply_internal_write;
                 9'h190: tmc0_reg <= value;
                 9'h191: begin
                     tmc1_reg <= value & 8'hc0;
-                    timer_count <= timer_period(md1_reg, value, prc_reg);
+                    if (!txn_ss)
+                        timer_count <= timer_period(md1_reg, value, prc_reg);
                 end
                 9'h19c: tmic0_reg <= value & 8'hd7;
                 9'h19d: tmic1_reg <= value & 8'hd7;
@@ -915,6 +971,8 @@ always @(posedge clk) begin
         bus_state <= BUS_IDLE;
         bus_wait_phase <= 5'd1;
         txn_ext <= 1'b0;
+        txn_ss <= 1'b0;
+        ss_q <= 16'h0000;
         txn_write <= 1'b0;
         txn_word <= 1'b0;
         txn_io <= 1'b0;
@@ -932,6 +990,7 @@ always @(posedge clk) begin
                 int_step <= 2'd0;
                 if (ext_req) begin
                     txn_ext <= 1'b1;
+                    txn_ss <= 1'b0;
                     txn_write <= ext_write;
                     txn_word <= ext_word;
                     txn_io <= 1'b0;
@@ -943,6 +1002,7 @@ always @(posedge clk) begin
                                  BUS_INTERNAL : BUS_EXT_WAIT1;
                 end else if (cpu_rd || cpu_wr) begin
                     txn_ext <= 1'b0;
+                    txn_ss <= 1'b0;
                     txn_write <= cpu_wr;
                     txn_word <= cpu_word;
                     txn_io <= cpu_io;
@@ -954,6 +1014,16 @@ always @(posedge clk) begin
                     bus_state <= (!cpu_io &&
                                   internal_selected(cpu_addr, cpu_data_cycle)) ?
                                  BUS_INTERNAL : BUS_EXT_WAIT1;
+                end else if (ss_req) begin
+                    txn_ext <= 1'b0;
+                    txn_ss <= 1'b1;
+                    txn_write <= ss_we;
+                    txn_word <= 1'b1;
+                    txn_io <= 1'b0;
+                    txn_addr <= {11'd0, ss_a[8:1], 1'b0};
+                    txn_dout <= ss_d;
+                    txn_internal <= 1'b1;
+                    bus_state <= BUS_INTERNAL;
                 end
             end
             BUS_INTERNAL: begin
@@ -963,7 +1033,13 @@ always @(posedge clk) begin
                     int_step <= int_next_step;
                 else if (int_step == 2'd2)
                     int_step <= 2'd3;
-                if (int_done && bus_phase_advance) begin
+                if (int_done && txn_ss) begin
+                    ss_q[7:0] <= ss_read_byte(int_index0,
+                        internal_read_byte(int_index0, int_rd0));
+                    ss_q[15:8] <= ss_read_byte(int_index1,
+                        internal_read_byte(int_index1, int_rd1));
+                    bus_state <= BUS_ACK_SS;
+                end else if (int_done && bus_phase_advance) begin
                     if (!txn_write) begin
                         txn_din[7:0] <= internal_read_byte(int_index0, int_rd0);
                         txn_din[15:8] <= txn_word ?
@@ -1019,6 +1095,10 @@ always @(posedge clk) begin
             end
             BUS_DROP_EXT: begin
                 if (!ext_req)
+                    bus_state <= BUS_IDLE;
+            end
+            BUS_ACK_SS: begin
+                if (!ss_req)
                     bus_state <= BUS_IDLE;
             end
             default: bus_state <= BUS_IDLE;
@@ -1135,6 +1215,8 @@ always @(posedge clk) begin
         ext_word <= 1'b0;
         ext_addr <= 20'h00000;
         ext_dout <= 16'h0000;
+        ss_step <= 1'b0;
+        ss_bank_busy <= 1'b0;
     end else begin
         // Engine step 0 loads what the staged registers give, as one clock
         // did before; a bank switch or MOVSPB then takes the target bank's
@@ -1275,8 +1357,24 @@ always @(posedge clk) begin
             apply_internal_write(int_index0, txn_dout[7:0]);
         if (int_write1)
             apply_internal_write(int_index1, txn_dout[15:8]);
+        if (int_write0 && txn_ss) begin
+            case (int_index0)
+                9'h120: load_prepare_ip <= txn_dout;
+                9'h122: load_prepare_flags <= txn_dout;
+                9'h124: begin
+                    active_bank <= txn_dout[2:0];
+                    instruction_gap_count <= txn_dout[7:3];
+                    fault_latch <= txn_dout[8];
+                end
+                9'h128: timer_count[15:0] <= txn_dout;
+                9'h12a: timer_count[31:16] <= txn_dout;
+                9'h1fc: ispr_reg <= txn_dout[7:0];
+                default: ;
+            endcase
+        end
 
-        if (clock_enable) begin
+        // (the timer and the instruction gap, above, do not see ss_step)
+        if (clock_enable || ss_step) begin
             // A request may become pending while BRKCS is draining. Do not
             // carry that latch into the banked handler after its load clears
             // IF; the hardware leaves the timer pending and services it once
@@ -1639,6 +1737,22 @@ always @(posedge clk) begin
                     escape_state <= ESC_FAULT_COMMIT;
                 end
             endcase
+        end
+
+        // Save states: the active bank loaded, over a V25 that stands still.
+        ss_step <= ss_bank_busy && !ss_step && !load_prepare_pending &&
+                   escape_state == ESC_LOAD_COMMIT;
+        if (ss_step)
+            ss_bank_busy <= 1'b0;
+        if (ss_bank_go) begin
+            stage_bank_switch(1'b0, active_bank, 16'h0000, 16'h0000, 1'b0,
+                              ss_bank_keep ? arch_next_ip : load_prepare_ip,
+                              ss_bank_keep ? arch_flags : load_prepare_flags);
+            bank_commit_pending <= ss_bank_keep;
+            load_prepare_target_was_active <= ss_bank_keep;
+            irq_entry_pending <= 1'b0;
+            ss_bank_busy <= 1'b1;
+            escape_state <= ESC_LOAD_COMMIT;
         end
     end
 end

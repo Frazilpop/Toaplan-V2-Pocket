@@ -86,23 +86,90 @@ module dogyuun_main #(
     // HALT (a double bus fault).
     output reg [23:0]  dbg_pc,
     output reg [31:0]  dbg_rom_rd,
-    output             dbg_halted
+    output             dbg_halted,
+
+    // Save states. ss_frozen: the board stands still (no new IRQ4, the
+    // 68000's enables held by ss_hold68). ss_own puts the engine on the bus in
+    // the CPU's place: address, data, and ss_as with both strobes, answered
+    // by ss_dtack, a read's word in ss_q a clock later; the board's decode
+    // routes it, and the CPU's own data input keeps its last word. ss_feed
+    // takes the CPU off the bus, its reads answered from the engine.
+    input              ss_frozen,
+    input              ss_hold68,
+    input              ss_own,
+    input      [23:1]  ss_a,
+    input      [15:0]  ss_d,
+    input              ss_as,
+    input              ss_rw,
+    output reg [15:0]  ss_q,
+    output             ss_dtack,
+    input              ss_feed,
+    input      [15:0]  ss_feed_d,
+    input              ss_feed_dtack,
+    output     [23:1]  fx_a,
+    output     [15:0]  fx_dout,
+    output             fx_as,
+    output             fx_ds,
+    output             fx_rw,
+    // the 68000 (tools/patches/fx68k-state.patch)
+    input              ss_rst68,
+    input              ss_park,
+    input              ss_parkdisp,
+    input              ss_kill,
+    output             ss_atstart,
+    output             ss_atdisp,
+    output             ss_busidle,
+    output     [9:0]   ss_uaddr,
+    output     [31:0]  ss_ssp,
+    output     [31:0]  ss_pc,
+    output     [15:0]  ss_sr,
+    output     [15:0]  ss_misc,
+    output     [15:0]  ss_grpdisp,
+    output     [15:0]  ss_clk,
+    input              ss_sr_we,
+    input      [15:0]  ss_sr_d,
+    input              ss_misc_we,
+    input      [15:0]  ss_misc_d,
+    input              ss_grp_we,
+    input      [15:0]  ss_grp_d,
+    input              ss_clk_we,
+    input      [15:0]  ss_clk_d,
+    // its enables, its data input, the interrupt's latch, TP-026's V25 bit
+    input              ss_cen_we,
+    input      [24:0]  ss_cen_d,
+    output     [24:0]  ss_cen_q,
+    input              ss_din_we,
+    input      [15:0]  ss_din_d,
+    output     [15:0]  ss_din_q,
+    input              ss_irq_we,
+    input              ss_irq_d,
+    output             ss_v25_run,
+    // the GP9001s' registers, a word at a time: {the chip, 0 the pointer,
+    // 1 the scroll select, 2 the flips, 8-15 the scrolls}
+    input      [4:0]   ss_gp_a,
+    output reg [15:0]  ss_gp_q
 );
 
-wire [23:1] cpu_addr;
+// The CPU's own side of the save states' mux (fx_*), and the bus behind it.
+wire        fx_as_n, fx_uds_n, fx_lds_n;
+wire        fx_fc0, fx_fc1, fx_fc2;
+wire [23:1] cpu_addr = ss_own ? ss_a : fx_a;
 wire [23:0] cpu_addr8 = {cpu_addr, 1'b0};
-wire [15:0] cpu_dout;
+wire [15:0] cpu_dout = ss_own ? ss_d : fx_dout;
 reg  [15:0] cpu_din = 16'hffff;
-wire        cpu_as_n;
-wire        cpu_lds_n;
+wire        cpu_as_n = ss_own ? !ss_as : (fx_as_n || ss_feed);
+wire        cpu_lds_n = ss_own ? !ss_as : (fx_lds_n || ss_feed);
 wire        cpu_cen;
 wire        cpu_cenb;
-wire        cpu_rw;
-wire        cpu_uds_n;
+wire        cpu_rw = ss_own ? ss_rw : fx_rw;
+wire        cpu_uds_n = ss_own ? !ss_as : (fx_uds_n || ss_feed);
 wire        cpu_dtack_n;
-wire        cpu_fc0;
-wire        cpu_fc1;
-wire        cpu_fc2;
+wire        cpu_fc0 = fx_fc0 || ss_own;       // the engine's cycles: supervisor data
+wire        cpu_fc1 = fx_fc1 && !ss_own;
+wire        cpu_fc2 = fx_fc2 || ss_own;
+assign fx_as = !fx_as_n;
+assign fx_ds = !fx_uds_n || !fx_lds_n;
+assign ss_dtack = !cpu_dtack_n;
 wire        cpu_reset_out_n;
 wire        cpu_halted_n;
 wire        cpu_vpa_n = ~&{cpu_fc0, cpu_fc1, cpu_fc2, ~cpu_as_n};
@@ -194,6 +261,8 @@ wire gp0_scroll_write;
 wire gp1_scroll_write;
 wire [7:0] gp0_scroll_select;
 wire [7:0] gp1_scroll_select;
+wire [12:0] gp0_ptr;
+wire [12:0] gp1_ptr;
 wire gp_wait = gp_cs && !gp_bus_done;
 wire [1:0] gp_we_mask = {!cpu_uds_n, !cpu_lds_n};
 
@@ -231,7 +300,7 @@ dogyuun_gp9001_cpu u_gp0 (
     .obj_scan_dout     (gp0_obj_scan_dout),
     .obj_buf_busy      (gp0_obj_buf_busy),
     .obj_buf_miss      (gp0_obj_buf_miss),
-    .dbg_ptr           (),
+    .dbg_ptr           (gp0_ptr),
     .dbg_scroll_select (gp0_scroll_select),
     .scrolls           (gp0_scrolls),
     .scroll_flip       (gp0_scroll_flip),
@@ -259,7 +328,7 @@ dogyuun_gp9001_cpu u_gp1 (
     .obj_scan_dout     (gp1_obj_scan_dout),
     .obj_buf_busy      (gp1_obj_buf_busy),
     .obj_buf_miss      (gp1_obj_buf_miss),
-    .dbg_ptr           (),
+    .dbg_ptr           (gp1_ptr),
     .dbg_scroll_select (gp1_scroll_select),
     .scrolls           (gp1_scrolls),
     .scroll_flip       (gp1_scroll_flip),
@@ -289,29 +358,33 @@ dogyuun_68k_cen u_cpu_cen (
     .bus_busy  (cpu_bus_busy),
     .cpu_cen   (cpu_cen),
     .cpu_cenb  (cpu_cenb),
-    .DTACKn    (cpu_dtack_n)
+    .DTACKn    (cpu_dtack_n),
+    .hold      (ss_hold68),
+    .ss_we     (ss_cen_we),
+    .ss_d      (ss_cen_d),
+    .ss_q      (ss_cen_q)
 );
 
 fx68k u_main68k (
     .clk      (clk),
     .HALTn    (halt_n),
-    .extReset (cpu_core_reset),
+    .extReset (cpu_core_reset || ss_rst68),
     .pwrUp    (cpu_core_reset),
     .enPhi1   (cpu_cen),
     .enPhi2   (cpu_cenb),
-    .eRWn     (cpu_rw),
-    .ASn      (cpu_as_n),
-    .LDSn     (cpu_lds_n),
-    .UDSn     (cpu_uds_n),
+    .eRWn     (fx_rw),
+    .ASn      (fx_as_n),
+    .LDSn     (fx_lds_n),
+    .UDSn     (fx_uds_n),
     .E        (),
     .VMAn     (),
-    .FC0      (cpu_fc0),
-    .FC1      (cpu_fc1),
-    .FC2      (cpu_fc2),
+    .FC0      (fx_fc0),
+    .FC1      (fx_fc1),
+    .FC2      (fx_fc2),
     .BGn      (),
     .oRESETn  (cpu_reset_out_n),
     .oHALTEDn (cpu_halted_n),
-    .DTACKn   (cpu_dtack_n),
+    .DTACKn   (ss_feed ? !ss_feed_dtack : cpu_dtack_n),
     .VPAn     (cpu_vpa_n),
     .BERRn    (1'b1),
     .BRn      (1'b1),
@@ -319,9 +392,17 @@ fx68k u_main68k (
     .IPL0n    (1'b1),
     .IPL1n    (1'b1),
     .IPL2n    (~irq4),
-    .iEdb     (cpu_din),
-    .oEdb     (cpu_dout),
-    .eab      (cpu_addr)
+    .iEdb     (ss_feed ? ss_feed_d : cpu_din),
+    .oEdb     (fx_dout),
+    .eab      (fx_a),
+    .ssPark   (ss_park), .ssParkDisp (ss_parkdisp),
+    .ssAtStart(ss_atstart), .ssAtDisp (ss_atdisp), .ssBusIdle (ss_busidle),
+    .ssUaddr  (ss_uaddr), .ssSsp (ss_ssp), .ssKill (ss_kill), .ssPc (ss_pc),
+    .ssSr     (ss_sr), .ssMisc (ss_misc), .ssGrpDisp (ss_grpdisp), .ssClk (ss_clk),
+    .ssSrWe   (ss_sr_we), .ssSrD (ss_sr_d),
+    .ssMiscWe (ss_misc_we), .ssMiscD (ss_misc_d),
+    .ssGrpWe  (ss_grp_we), .ssGrpD (ss_grp_d),
+    .ssClkWe  (ss_clk_we), .ssClkD (ss_clk_d)
 );
 
 reg ack_seen = 1'b0;
@@ -484,16 +565,31 @@ wire [15:0] cpu_din_mux =
 always @(posedge clk) begin
     if (cpu_core_reset)
         cpu_din <= 16'hffff;
-    else if (cpu_read)
+    else if (ss_din_we)
+        cpu_din <= ss_din_d;
+    else if (cpu_read && !ss_own)
         cpu_din <= cpu_din_mux;
+    ss_q <= cpu_din_mux;
 end
+assign ss_din_q = cpu_din;
+
+// Save states: the GP9001s' registers, which no read reaches.
+wire [127:0] ss_gp_scrolls = ss_gp_a[4] ? gp1_scrolls : gp0_scrolls;
+always @(posedge clk)
+    if (ss_gp_a[3])
+        ss_gp_q <= ss_gp_scrolls[ss_gp_a[2:0]*16 +: 16];
+    else case (ss_gp_a[1:0])
+        2'd0:    ss_gp_q <= {3'd0, ss_gp_a[4] ? gp1_ptr : gp0_ptr};
+        2'd1:    ss_gp_q <= {8'd0, ss_gp_a[4] ? gp1_scroll_select : gp0_scroll_select};
+        default: ss_gp_q <= {8'd0, ss_gp_a[4] ? gp1_scroll_flip : gp0_scroll_flip};
+    endcase
 
 // Taken while DTACK is low, so the last value of the cycle stands.
 always @(posedge clk) begin
     if (cpu_core_reset) begin
         dbg_pc     <= 24'd0;
         dbg_rom_rd <= 32'd0;
-    end else if (cpu_read && !cpu_dtack_n) begin
+    end else if (cpu_read && !cpu_dtack_n && !ss_own) begin
         if (cpu_fc1 && !cpu_fc0)
             dbg_pc <= cpu_addr8;
         else if (!cpu_fc1 && cpu_fc0 && rom_bus_cs)
@@ -508,14 +604,17 @@ always @(posedge clk) begin
     if (rst) begin
         irq4_latch <= 1'b0;
     end else begin
-        if (irq4_start)
+        if (irq4_start && !ss_frozen)
             irq4_latch <= 1'b1;
         if (gp0_irq_clear || gp1_irq_clear)
             irq4_latch <= 1'b0;
+        if (ss_irq_we)
+            irq4_latch <= ss_irq_d;
     end
 end
 
 reg tp026_v25_run = 1'b0;
+assign ss_v25_run = tp026_v25_run;
 assign v25_reset_n = tp023 ? 1'b1 :
                      tp026 ? tp026_v25_run :
                      (board == BOARD_TP027) ? coin_control[4] : coin_control[5];
@@ -537,7 +636,7 @@ always @(posedge clk) begin
         // cswidth 16): either lane's write lands, the byte the 68000 drove.
         if (ack_now && v25_rst_cs)
             tp026_v25_run <= !cpu_lds_n ? cpu_dout[3] : cpu_dout[11];
-        if (!cpu_reset_out_n)
+        if (!cpu_reset_out_n && !ss_frozen)
             tp026_v25_run <= 1'b0;
     end
 end

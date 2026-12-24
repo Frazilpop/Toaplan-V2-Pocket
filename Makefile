@@ -49,7 +49,8 @@ BOARD     := $(wildcard rtl/board/*.sv) \
              $(wildcard $(JTFRAME)/sdram/jtframe_romrq*.v) \
              $(JTFRAME)/sdram/jtframe_ramslot_ctrl.v
 SDRAM     := $(wildcard $(JTFRAME)/sdram/jtframe_sdram64*.v)
-THIRD     := $(wildcard third_party/fx68k/hdl/verilator/*.sv) \
+THIRD     := build/fx68k/fx68k.sv third_party/fx68k/hdl/fx68kAlu.sv \
+             third_party/fx68k/hdl/uaddrPla.sv \
              $(wildcard third_party/jt6295/hdl/*.v) \
              third_party/IKAOPM/src/IKAOPM.v \
              $(wildcard third_party/IKAOPM/src/IKAOPM_modules/*.v)
@@ -72,6 +73,8 @@ CEN       ?= 25
 .PHONY: lint v25 sim rotate inputs mix anz clean
 lint:
 	@test -d third_party/fx68k || { echo "run tools/bootstrap.sh first"; exit 1; }
+	@mkdir -p build/fx68k
+	@sed 's/^typedef struct {/typedef struct packed {/' third_party/fx68k/hdl/fx68k.sv > build/fx68k/fx68k.sv
 	$(VERILATOR) $(VFLAGS) $(DEFINES) --top-module dogyuun_game $(BOARD) $(THIRD)
 	$(VERILATOR) $(VFLAGS) --top-module jtframe_sdram64 $(SDRAM)
 	@echo "lint: dogyuun_game and jtframe_sdram64 resolve, no errors"

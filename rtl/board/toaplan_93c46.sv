@@ -47,7 +47,21 @@ module toaplan_93c46 (
     input             nv_we,
     output     [15:0] nv_dout,
     output reg        nv_dirty,
-    input             nv_dirty_clr
+    input             nv_dirty_clr,
+
+    // Save states: at rest (not selected, no write under way), which is where
+    // a save is taken, so the words and the lock are all its state. ss_own
+    // puts the engine on the state machine's port; a word written marks the
+    // save dirty, as the game's own write does.
+    output reg        ss_idle,
+    input             ss_own,
+    input      [5:0]  ss_a,
+    input      [15:0] ss_d,
+    input             ss_we,
+    output     [15:0] ss_q,
+    output            ss_locked,
+    input             ss_lock_we,
+    input             ss_lock_d
 );
 
 localparam [2:0] S_RESET   = 3'd0,   // IN_RESET
@@ -95,9 +109,9 @@ wire [1:0]  b_we   = b_seed ? (seed_addr[0] ? 2'b01 : 2'b10) :
 
 jtframe_dual_ram16 #(.AW(6)) u_store (
     .clk0  (clk),
-    .data0 (a_din),
-    .addr0 (a_addr),
-    .we0   ({2{a_we}}),
+    .data0 (ss_own ? ss_d : a_din),
+    .addr0 (ss_own ? ss_a : a_addr),
+    .we0   ({2{ss_own ? ss_we : a_we}}),
     .q0    (a_q),
     .clk1  (clk),
     .data1 (b_din),
@@ -105,6 +119,12 @@ jtframe_dual_ram16 #(.AW(6)) u_store (
     .we1   (b_we),
     .q1    (nv_dout)
 );
+
+assign ss_q = a_q;
+assign ss_locked = locked;
+always @(posedge clk)
+    ss_idle <= state == S_RESET && !cs && !cs_q && ready &&
+               all_op == 2'd0 && !a_we && read_pend == 2'd0;
 
 assign dout = (state == S_START) ? ready :
               (state == S_READ)  ? shift[15] : 1'b1;
@@ -278,6 +298,10 @@ always @(posedge clk) begin
             endcase
         end
 
+        if (ss_own && ss_we)
+            nv_dirty <= 1'b1;
+        if (ss_lock_we)
+            locked <= ss_lock_d;
     end
 end
 

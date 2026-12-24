@@ -18,7 +18,12 @@ module dogyuun_gp9001_snapshot (
     output reg [7:0]   display_scroll_flip,
 
     output             copy_busy,
-    output reg         copy_miss
+    output reg         copy_miss,
+
+    // Save states: the object list drawn now (the snapshot before the last),
+    // read through the port that writes it, between snapshots.
+    input      [9:0]   ss_hist_a,
+    output     [15:0]  ss_hist_q
 );
 
 reg        copy_active;
@@ -64,9 +69,9 @@ jtframe_dual_ram16 #(.AW(13)) u_display_vram (
 jtframe_dual_ram16 #(.AW(10)) u_object_history (
     .clk0  (clk),
     .data0 (object_copy_data),
-    .addr0 (object_copy_write_addr),
+    .addr0 (object_copy_active ? object_copy_write_addr : ss_hist_a),
     .we0   ({2{object_copy_active && object_copy_valid}}),
-    .q0    (),
+    .q0    (ss_hist_q),
     .clk1  (clk),
     .data1 (16'h0000),
     .addr1 (object_addr),
