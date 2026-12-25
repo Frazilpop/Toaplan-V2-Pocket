@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// tb_batsugun.cpp's save states, inside main(): the board's window driven at
-// its fastest pace, a word every 38 clocks, and the log from the let-go that
-// tools/pocket/compare_state.py sets side by side.
+// tb_batsugun.cpp's save states, inside main(): the board's window driven a
+// word every --pace clocks (38, its fastest), and the log from the let-go that
+// tools/pocket/compare_state.py sets side by side. Then the trials (ss_trials.h).
     {
-        const int WORDS = 0x18000, PACE = 38;
+        const int WORDS = 0x18000, PACE = st_pace;
         auto n = [&](int c) { while (c--) step(); };
         auto pulse = [&](auto& p) { p = 1; step(); p = 0; };
         auto say = [&](const char* fmt, ...) {
@@ -25,11 +25,14 @@
             return t->ss_status == 2;
         };
         std::vector<uint16_t> file(WORDS);
-        auto read_out = [&](const char* path) {
+        auto read_words = [&]() {
             for (int a = 0; a < WORDS; a++) {
                 t->ss_addr = a; pulse(t->ss_rd); n(PACE - 1);
                 file[a] = t->ss_do;
             }
+        };
+        auto read_out = [&](const char* path) {
+            read_words();
             FILE* f = fopen(path, "wb");
             for (uint16_t w : file) { uint8_t b[2] = {(uint8_t)(w >> 8), (uint8_t)w}; fwrite(b, 1, 2, f); }
             fclose(f);
@@ -38,6 +41,7 @@
         struct Side { int frame; uint32_t j1, j2, j3, start, coin, service, test, dipsw; } side;
         bool ok = false;
         plan_hold = false;
+        if (st_file || st_load) {
         if (st_file) {
             while (frame < st_save_at) step();
             while (t->ss_vcnt != 0) step();
@@ -109,5 +113,9 @@
             if (after_n != was && (after_n == 1 || after_n == st_after)) ppm(after_n == 1 ? "first.ppm" : "last.ppm");
         }
         fclose(after); fclose(opsf); fclose(konf); after = nullptr;
+        }
+        if (!trials.empty()) {
+#include "ss_trials.h"
+        }
         frames = frame;
     }

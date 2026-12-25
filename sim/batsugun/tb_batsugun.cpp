@@ -38,6 +38,28 @@
 //                          OKI's output, the picture; ops.bin and kons.bin,
 //                          the YM2151's operators and key-ons
 //                          (tools/pocket/compare_state.py)
+//     --pace N             the state's words N clocks apart (default 38, the
+//                          fastest; the Pocket's own is some 1,440)
+//     --trials KIND:N:STEP[:FROM]  save states tried from copies of the run
+//                          (fork): from frame FROM, or where a --state-load
+//                          has left it, N moments STEP clocks apart, each in a
+//                          copy that never comes back. May be repeated, one
+//                          after the other. KIND, a copy each (ss_trials.h):
+//                            round  a save, some frames on, and its file loaded
+//                                   again somewhere else and read back
+//                            load   the --state-load file loaded
+//                            wait   a save, only until it is ready
+//                            plain  a save, against the run that never saves
+//                                   (--after frames of both)
+//                            refuse each --refuse file and a header with each word
+//                                   wrong, against a copy nobody writes to
+//                            cut    a file cut short, then the reset, against
+//                                   the reset alone
+//                            reset  the board's reset (Reset Game) alone
+//                            resave the board's reset in the middle of a save
+//                            eeprom FixEight's 93C46 with other words in it,
+//                                   the --state-load file loaded over them
+//     --refuse FILE        a state another set or board made (may be repeated)
 //     --nv-in FILE         FixEight: 128 bytes written into the 93C46 after
 //                          the image (as APF writes a .sav: MAME's nvram
 //                          file order, each word low byte first)
@@ -111,6 +133,8 @@
 #include <string>
 #include <vector>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static const double CLK_PS = 1e12 / 94.5e6;
 
@@ -177,6 +201,10 @@ int main(int argc, char** argv) {
     int st_save_at = -1, st_load_at = 30, st_after = 300;
     const char *st_file = nullptr, *st_load = nullptr, *st_resave = nullptr;
     std::vector<std::pair<int, int>> st_zero;
+    int st_pace = 38;
+    struct Trials { std::string kind; int n; int step; int from; };
+    std::vector<Trials> trials;
+    std::vector<std::string> refuse;
 #ifdef ANALOGIZER
     const char* anz_file = nullptr;
     int anz_raw = -1;
@@ -223,6 +251,13 @@ int main(int argc, char** argv) {
             int used;
             while (sscanf(z, "%x:%x%n", &o, &n, &used) == 2) { st_zero.push_back({(int)o, (int)n}); z += used; if (*z == ',') z++; }
         }
+        else if (a == "--pace") st_pace = atoi(next());
+        else if (a == "--refuse") refuse.push_back(next());
+        else if (a == "--trials") {
+            char k[16] = ""; Trials tr = {"", 1, 1, 0};
+            if (sscanf(next(), "%15[a-z]:%d:%d:%d", k, &tr.n, &tr.step, &tr.from) < 3) { fprintf(stderr, "--trials KIND:N:STEP[:FROM]\n"); return 2; }
+            tr.kind = k; trials.push_back(tr);
+        }
         else if (a == "--nv-in") nv_in_path = next();
         else if (a == "--nv-out") nv_out_path = next();
 #ifdef ANALOGIZER
@@ -261,7 +296,7 @@ int main(int argc, char** argv) {
     t->service_n = 1; t->test_n = 1; t->pause_n = 1; t->dipsw = 0;
     t->snd_balanced = balanced;
     t->sdram_dq = 0;
-    t->ss_save = 0; t->ss_go = 0; t->ss_addr = 0; t->ss_rd = 0; t->ss_wr = 0; t->ss_di = 0;
+    t->ss_save = 0; t->ss_go = 0; t->ss_addr = 0; t->ss_rd = 0; t->ss_wr = 0; t->ss_di = 0; t->ss_rst = 0;
 #ifdef ANALOGIZER
     t->clk_anz = 0; t->anz_wr = 0; t->anz_data = 0;
     t->anz_cont1 = anz_cont[0]; t->anz_cont2 = anz_cont[1]; t->anz_cont3 = anz_cont[2];
@@ -478,6 +513,14 @@ int main(int argc, char** argv) {
     FILE *after = nullptr, *opsf = nullptr, *konf = nullptr;
     int after_n = 0, ph_last = -1; uint32_t oki_last = ~0u; uint8_t opm_a = 0;
 
+    // what the trials watch: every picture's sum and the V25's writes while a
+    // list is there, and every read of the SDRAM against the model's own words
+    std::vector<uint32_t> *pics = nullptr, *v25w = nullptr;
+    std::vector<uint32_t> *m68w = nullptr;      // the 68000's accesses, no clocks
+    bool quiet = false;
+    uint32_t sd_a[4] = {0}; bool sd_v[4] = {false};
+    uint64_t sd_reads = 0, sd_bad = 0; char sd_first[96] = "";
+
     // Checkpoints: the model as Verilator saves it, then the harness's
     // own state and the SDRAM model's.
 #define LOOP_STATE(X) X(cyc) X(cyc0) X(frame) X(x) X(y) X(prev_hb) X(prev_vb) X(as_prev) \
@@ -638,6 +681,7 @@ int main(int argc, char** argv) {
             m68_cycles++;
             if (crcf || after) crc_ev(ev_m68, cyc_addr | (uint32_t)cyc_rd << 24 | (uint32_t)cyc_iack << 25,
                              (uint32_t)(cyc_rd ? t->m68_din : cyc_dout) << 16 | cyc_mask);
+            if (m68w) { m68w->push_back(cyc_addr | (uint32_t)cyc_rd << 24); m68w->push_back((uint32_t)(cyc_rd ? t->m68_din : cyc_dout) << 16 | cyc_mask); }
             if (events && !cyc_rd && cyc_addr == 0x20001c)
                 fprintf(events, "%llu m68 W 20001c %04x\n", (unsigned long long)(cyc - cyc0),
                         cyc_dout & cyc_mask);
@@ -665,6 +709,7 @@ int main(int argc, char** argv) {
         if (act && !v25_act_prev) {
             if ((crcf || after) && !t->v25_r_w) crc_ev(ev_v25, t->v25_addr, 0x100u | t->v25_dout);
             if (!t->v25_r_w) v25_writes++;
+            if (v25w && !t->v25_r_w) v25w->push_back((uint32_t)t->v25_addr << 8 | t->v25_dout);
             if (events && !t->v25_r_w && (t->v25_addr & 0x80000) && (t->v25_addr & 0x7fff) == 0x7800)
                 fprintf(events, "%llu v25 W 07800 %02x\n", (unsigned long long)(cyc - cyc0), t->v25_dout);
             if (v25 && !t->v25_r_w)
@@ -688,6 +733,20 @@ int main(int argc, char** argv) {
             if (t->opm_wr) {
                 if (!t->opm_wr_a0) opm_a = t->opm_wr_d;
                 else if (opm_a == 8) { uint32_t o[2] = {(uint32_t)(cyc - cyc0), t->opm_wr_d}; fwrite(o, 4, 2, konf); }
+            }
+        }
+        // the SDRAM: a bank's address stands from its ack to its first word
+        for (int b = 0; b < 4; b++) {
+            if (t->sd_dst >> b & 1 && sd_v[b]) {
+                sd_reads++;
+                uint16_t want = sdram.read_word(b, sd_a[b]);
+                if (t->sd_dout != want && sd_bad++ == 0)
+                    snprintf(sd_first, sizeof sd_first, "bank %d word %06x: %04x, holds %04x", b, sd_a[b], t->sd_dout, want);
+                sd_v[b] = false;
+            }
+            if (t->dbg_ba_ack >> b & 1) {
+                sd_a[b] = (t->sd_addr[b * 22 / 32] >> (b * 22 % 32) | (b * 22 % 32 > 10 ? (uint64_t)t->sd_addr[b * 22 / 32 + 1] << (32 - b * 22 % 32) : 0)) & 0x3fffff;
+                sd_v[b] = true;
             }
         }
         miss |= t->video_miss;
@@ -734,6 +793,7 @@ int main(int argc, char** argv) {
                             ev_m68.n, ev_m68.c, ev_v25.n, ev_v25.c, ev_oki.n, ev_oki.c, crc_add(~0u, img.data(), img.size()));
                     ev_m68 = {}; ev_v25 = {}; ev_oki = {};
                 }
+                if (pics) pics->push_back(crc_add(~0u, img.data(), img.size()));
                 if (dumps.count(frame)) {
                     char fn[512];
                     snprintf(fn, sizeof fn, "%s/frame_%05d.ppm", outdir.c_str(), frame);
@@ -783,7 +843,7 @@ int main(int argc, char** argv) {
                     anz_hold(frame - anz_frame0);
                 }
 #endif
-                if (frame % 10 == 0)
+                if (frame % 10 == 0 && !quiet)
                     fprintf(stderr, "frame %d of %d\n", frame, frames);
                 apply_inputs(frame);
                 x = 0; y = 0;
@@ -795,7 +855,7 @@ int main(int argc, char** argv) {
             prev_hb = hb; prev_vb = vb;
         }
     };
-    if (st_file || st_load) {
+    if (st_file || st_load || !trials.empty()) {
 #include "ss_state.h"
     }
     while (frame < frames) step();
@@ -822,6 +882,7 @@ int main(int argc, char** argv) {
     if (crcf) fclose(crcf);
     wav.close();
     fclose(stats);
+    if (sd_bad) fprintf(stderr, "SDRAM: %llu of %llu reads WRONG, the first: %s\n", (unsigned long long)sd_bad, (unsigned long long)sd_reads, sd_first);
     t->final();
     delete t;
     return 0;

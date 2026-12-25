@@ -144,7 +144,14 @@ module tb_batsugun (
     output     [7:0]   opm_wr_d,
     output     [13:0]  opm_op,          // its operators' output, one a phi1 cycle
     output             ss_v25_isr,      // the V25 inside its timer's interrupt
-    output     [7:0]   ss_oki_status
+    output     [7:0]   ss_oki_status,
+    input              ss_rst,          // the engine's reset alone
+    output             nv_dirty,        // the 93C46 written to
+    // the SDRAM's reads as the board takes them, for the harness's check of
+    // each against the image: the bank's address at its ack, its first word
+    output     [87:0]  sd_addr,
+    output     [3:0]   sd_dst,
+    output     [15:0]  sd_dout
 );
 
 localparam AW = 22;
@@ -243,10 +250,10 @@ dogyuun_game #(.AW(AW)) u_game (
     .nv_din     (nv_din),
     .nv_we      (nv_we),
     .nv_dout    (nv_dout),
-    .nv_dirty   (),
+    .nv_dirty   (nv_dirty),
     .nv_dirty_clr (1'b0),
     .ref_restart  (ref_restart),
-    .ss_rst     (1'b0),
+    .ss_rst     (ss_rst),
     .ss_save    (ss_save),
     .ss_go      (ss_go),
     .ss_status  (ss_status),
@@ -356,6 +363,9 @@ assign ld_overflow_error = u_game.loader_overflow_error;
 assign video_miss        = u_game.video_deadline_miss;
 assign m68_missing       = u_game.u_main.u_cpu_cen.missing;
 assign vid_line_ready    = u_game.video_line_ready;
+assign sd_addr = {ba3_addr, ba2_addr, ba1_addr, ba0_addr};
+assign sd_dst  = ba_dst;
+assign sd_dout = data_read;
 assign dbg_ba_rd = ba_rd;
 assign dbg_ba_ack = ba_ack;
 assign dbg_ba_rdy = ba_rdy;
