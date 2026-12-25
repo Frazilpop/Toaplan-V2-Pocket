@@ -7,7 +7,7 @@
             quiet = true;
             const int LAST = WORDS - 1;
             int done = 0, bad = 0, all = 0;
-            for (auto& tr : trials) all += tr.kind == "refuse" ? 1 : tr.n;
+            for (auto& tr : trials) all += tr.kind == "refuse" || tr.kind == "brefuse" ? 1 : tr.n;
             std::string line;                       // the copy's report
             auto put = [&](const char* fmt, ...) {
                 char b[512]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap); line += b;
@@ -349,6 +349,7 @@
                                 (unsigned long long)ran, pc.back(), sv ? "ok" : "FAILS");
                             return go && ran > 100000 && sv;
                         }));
+#include "ss_bridge.h"
                     } else { fprintf(stderr, "no such trials: %s\n", kind.c_str()); return 2; }
                     bad += !good; done++;
                     say("%d of %d, %d bad\n", done, all, bad);

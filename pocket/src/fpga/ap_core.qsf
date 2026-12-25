@@ -752,6 +752,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_rom_loader.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_video.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_diag.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_nvram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_state.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_rotate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_inputs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pocket_analogizer.sv

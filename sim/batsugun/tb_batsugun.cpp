@@ -59,6 +59,16 @@
 //                            resave the board's reset in the middle of a save
 //                            eeprom FixEight's 93C46 with other words in it,
 //                                   the --state-load file loaded over them
+//                          and through the shell's pocket_state and a model of the
+//                          Pocket's bridge (ss_pocket.h, ss_bridge.h):
+//                            bround  a save, against the same one through the
+//                                    window; its file loaded and saved again
+//                            bwake   the --state-load file as a wake brings it
+//                            bmenu   a save and a load under the Pocket's menu
+//                            bshort  a file cut short, against the reset alone
+//                            brefuse each --refuse file, then a good one
+//                            breset  resets asked for while a save is made
+//                            bstop   a Pocket that stops half way, or asks wrong
 //     --refuse FILE        a state another set or board made (may be repeated)
 //     --nv-in FILE         FixEight: 128 bytes written into the 93C46 after
 //                          the image (as APF writes a .sav: MAME's nvram
@@ -118,6 +128,7 @@
 // (the dump script's f<N-1>).
 
 #include "Vtb_batsugun.h"
+#include "Vbridge.h"
 #include "verilated.h"
 #include "verilated_save.h"
 #include "sdram.h"
@@ -135,6 +146,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "ss_pocket.h"
 
 static const double CLK_PS = 1e12 / 94.5e6;
 
@@ -319,7 +332,9 @@ int main(int argc, char** argv) {
 #else
     auto anz_clk = [&](uint64_t) { return false; };
 #endif
+    Pocket* pocket = nullptr;       // the bridge trials: the shell and the Pocket on the window
     auto tick = [&]() {
+        if (pocket) pocket->edge();
         t->clk = 1;
         bool rose = anz_clk(2 * cyc);
         t->eval();

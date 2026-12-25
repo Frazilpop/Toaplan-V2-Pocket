@@ -27,12 +27,24 @@
 #            (BOOT_FROM, BOOT_TO)
 #   bootround ROUNDS (10) saves from power-on, ROUND_STEP clocks apart, each
 #            loaded again
+# Through the shell's pocket_state and a model of the Pocket's bridge at its
+# fastest, a pair of words every 75 clocks of clk_74a (ss_pocket.h):
+#   bround   20 saves over a frame's lines, each file against the same save's
+#            through the window alone, loaded again and saved from there
+#   bwake    the state as a wake brings it, in the Pocket's reset
+#   bmenu    a save and a load under the Pocket's menu
+#   bshort   a file cut short: an error, and the game as after a plain reset
+#   brefuse  other boards' and sets' files (REFUSE), then a good one after each
+#   breset   Reset Game in the middle of a save, and the Pocket's reset: held
+#            off until the board has let go, then given
+#   bstop    a Pocket that stops half way, or asks out of turn (the waits are
+#            the real 2 and 5 s: an hour on one board)
 # INPUTS=FILE holds the controls for boot and bootround (Test Mode), and for
 # still, where they go on from where the state was saved.
 # OUT is the folder (default build/trials), OBJ the harness.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-[ $# -ge 3 ] || { sed -n '3,32p' "$0"; exit 2; }
+[ $# -ge 3 ] || { sed -n '3,45p' "$0"; exit 2; }
 set_name=$1 sta=$2; shift 2
 tb=${OBJ:-build/obj_batsugun}/tb_batsugun out=${OUT:-build/trials}
 in=(); [ -n "${INPUTS:-}" ] && in=(--inputs "$INPUTS")
@@ -55,12 +67,20 @@ for p in "$@"; do
         boot)   n=$(( (${BOOT_TO:-300} - ${BOOT_FROM:-1}) / 5 ))
                 a=(${in[@]+"${in[@]}"} --trials "wait:$n:7800003:${BOOT_FROM:-1}") ;;
         bootround) a=(${in[@]+"${in[@]}"} --trials "round:${ROUNDS:-10}:${ROUND_STEP:-45000003}:${BOOT_FROM:-2}") ;;
+        bround) a+=(--trials bround:20:79231) ;;
+        bwake)  a+=(--trials bwake:3:316917) ;;
+        bmenu)  a+=(--trials bmenu:2:700001) ;;
+        bshort) a=(--state-load "$sta" --load-at 2 --after 20 --trials bshort:2:316917) ;;
+        breset) a+=(--trials breset:14:116917) ;;
+        bstop)  a+=(--trials bstop:8:100003) ;;
+        brefuse) a+=(--trials brefuse:1:1)
+                for f in ${REFUSE:-}; do a+=(--refuse "$f"); done ;;
         *) echo "state_trials.sh: unknown $p" >&2; exit 2 ;;
     esac
     "$tb" "build/pocket/$set_name.rom" 1000000 "$d" "${a[@]}" > "$d.log" 2>&1
     rc=$?
     echo "== $set_name $p: $(tail -1 "$d.log")$([ $rc = 0 ] || echo " (exit $rc)")"
-    grep -E 'BAD|WRONG|^plain|^state: status' "$d.log" | cut -c1-400 | head -12
-    { [ $rc = 0 ] && ! grep -q BAD "$d.log"; } || fail=1
+    grep -E 'BAD|WRONG|OVERFLOW|^plain|^state: status' "$d.log" | cut -c1-400 | head -12
+    { [ $rc = 0 ] && ! grep -Eq "BAD|OVERFLOW" "$d.log"; } || fail=1
 done
 exit $fail

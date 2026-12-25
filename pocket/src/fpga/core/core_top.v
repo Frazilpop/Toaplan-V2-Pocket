@@ -24,6 +24,7 @@
 //
 //   0x00000000-   ROM image data slot -> the board's loader   pocket_rom_loader
 //   0x20000000-   EEPROM save slot, 128 bytes, r/w (FixEight)   pocket_nvram
+//   0x40000000-   a save state, 192 KB, r/w (Memories, Sleep)   pocket_state
 //   0xF1000000-   options (interact.json)                     r/w, see below
 //   0xF7000000    analogizer.bin, the Analogizer's settings   pocket_analogizer
 //                 (write only)
@@ -366,7 +367,9 @@ mf_pllbase mp1 (
 //               boot to [0011 Reset Exit], and again from [0010 Reset
 //               Enter]), or the Reset action in the menu, or the ROM not
 //               yet loaded, or an image whose header the board did not
-//               accept. The board adds its own dwnld_busy.
+//               accept. The board adds its own dwnld_busy. APF's and the
+//               menu's come through pocket_state (game_rst), which holds
+//               them off while a save state is made or loaded.
 
 wire pll_core_locked_s;                     // clk_74a
 synch_3 s_lock74 (.i(pll_core_locked), .o(pll_core_locked_s), .clk(clk_74a), .rise(), .fall());
@@ -459,6 +462,7 @@ localparam [31:0] OPT_MENU = 32'h0000_0001;
 reg  [31:0] opt_74   = 32'd0;
 wire        eeprom_74;                      // the board is FixEight's (below)
 wire [31:0] nv_bridge_rd;
+wire [31:0] ss_bridge_rd;
 reg         diag_74  = 1'b0;
 reg  [1:0]  rot_74   = 2'd0;
 reg  [1:0]  rapid_74 = 2'd0;
@@ -497,6 +501,7 @@ always @(posedge clk_74a) begin
     32'hF1000020: bridge_rd_data <= {31'd0, vol_74};
     32'hF1000024: bridge_rd_data <= {31'd0, usc_74};
     32'h2???????: bridge_rd_data <= nv_bridge_rd;
+    32'h4???????: bridge_rd_data <= ss_bridge_rd;
     32'hF8??????: bridge_rd_data <= cmd_bridge_rd_data;
     default:      bridge_rd_data <= 32'd0;
     endcase
@@ -535,22 +540,24 @@ wire     [31:0] rtc_date_bcd;
 wire     [31:0] rtc_time_bcd;
 wire            rtc_valid;
 
-wire            savestate_supported   = 1'b0;
-wire    [31:0]  savestate_addr        = 32'd0;
-wire    [31:0]  savestate_size        = 32'd0;
-wire    [31:0]  savestate_maxloadsize = 32'd0;
+// Memories and Sleep: one file of 192 KB for every game (save states, below).
+localparam [31:0] SS_SIZE = 32'h0003_0000;
+wire            savestate_supported   = 1'b1;
+wire    [31:0]  savestate_addr        = 32'h4000_0000;
+wire    [31:0]  savestate_size        = SS_SIZE;
+wire    [31:0]  savestate_maxloadsize = SS_SIZE;
 
 wire            savestate_start;
-wire            savestate_start_ack   = 1'b0;
-wire            savestate_start_busy  = 1'b0;
-wire            savestate_start_ok    = 1'b0;
-wire            savestate_start_err   = 1'b0;
+wire            savestate_start_ack;
+wire            savestate_start_busy;
+wire            savestate_start_ok;
+wire            savestate_start_err;
 
 wire            savestate_load;
-wire            savestate_load_ack    = 1'b0;
-wire            savestate_load_busy   = 1'b0;
-wire            savestate_load_ok     = 1'b0;
-wire            savestate_load_err    = 1'b0;
+wire            savestate_load_ack;
+wire            savestate_load_busy;
+wire            savestate_load_ok;
+wire            savestate_load_err;
 
 wire            osnotify_inmenu;
 
@@ -679,7 +686,8 @@ pocket_sync_bus #(.W(9), .INIT(9'b000000000)) s_cfgsys (
 wire [31:0] dipsw = {8'd0, 8'd0, 8'd0, 5'd0, opt_test, 2'd0};
 
 wire rom_loaded, cfg_valid;
-wire board_rst = cold_rst | ~reset_n_sys | host_rst | ~rom_loaded | ~cfg_valid;
+wire game_rst;                               // APF's reset and Reset Game, from pocket_state
+wire board_rst = cold_rst | game_rst | ~rom_loaded | ~cfg_valid;
 
 // ================================================================== inputs
 //
@@ -735,7 +743,10 @@ wire [3:0] coin_n, start_n;
 
 // Pause: the game is paused while the Pocket's own menu is open (APF's OS
 // notify, host command 0x00B0) -- the 68000 halted, the sound held -- and
-// the picture behind the menu is blacked out (after the overlay, below).
+// the picture behind the menu is blacked out (after the overlay, below). A
+// save state made or loaded under the menu lifts the pause until it is done
+// (ss_pause_lift): the board has to run to find its point.
+wire ss_pause_lift, ss_load_blank;
 wire inmenu_sys;
 synch_3 s_inmenusys (.i(osnotify_inmenu), .o(inmenu_sys), .clk(clk_sys), .rise(), .fall());
 
@@ -823,6 +834,10 @@ wire [5:0]    nv_addr;
 wire [15:0]   nv_din, nv_dout;
 wire          nv_we, nv_dirty, nv_dirty_clr;
 wire          ref_restart;      // save states: the refresh counter starts again
+wire          ss_save, ss_go, ss_rd, ss_wr, ss_loading, ss_abort;
+wire [1:0]    ss_status;
+wire [16:0]   ss_addr;
+wire [15:0]   ss_do, ss_di;
 
 dogyuun_game #(.AW(AW)) u_game (
     .rst        (board_rst),
@@ -881,7 +896,7 @@ dogyuun_game #(.AW(AW)) u_game (
     .prog_we    (prog_we),
     .prog_mask  (prog_mask),
     .status     (32'd0),
-    .dip_pause  (~inmenu_sys),
+    .dip_pause  (~(inmenu_sys & ~ss_pause_lift)),
     .dip_flip   (dip_flip),
     .dip_test   (test_n),           // FixEight's test button; elsewhere Test Mode is the DIP
     .dip_fxlevel(2'd0),
@@ -919,18 +934,67 @@ dogyuun_game #(.AW(AW)) u_game (
     .nv_dirty_clr     (nv_dirty_clr),
     .ref_restart      (ref_restart),
 
-    // save states: the window, not on the bridge yet
-    .ss_rst           (1'b0),
-    .ss_save          (1'b0),
-    .ss_go            (1'b0),
-    .ss_status        (),
-    .ss_loading       (),
+    // save states: the window (pocket_state)
+    .ss_rst           (ss_abort),
+    .ss_save          (ss_save),
+    .ss_go            (ss_go),
+    .ss_status        (ss_status),
+    .ss_loading       (ss_loading),
     .ss_refused       (),
-    .ss_addr          (17'd0),
-    .ss_rd            (1'b0),
-    .ss_do            (),
-    .ss_wr            (1'b0),
-    .ss_di            (16'd0)
+    .ss_addr          (ss_addr),
+    .ss_rd            (ss_rd),
+    .ss_do            (ss_do),
+    .ss_wr            (ss_wr),
+    .ss_di            (ss_di)
+);
+
+// ============================================================ save states
+//
+// The board has an engine of its own (rtl/board/toaplan2_state.sv) that stops
+// it at a clean point and reads it out, or puts a file back, through a window
+// of 16-bit words. pocket_state puts that window at 0x40000000 for APF, answers
+// its Savestate commands, and holds the resets off meanwhile. While a load
+// fills the board the picture is black and the sound silent (ss_load_blank).
+pocket_state #(.SIZE (SS_SIZE)) u_state (
+    .clk_74a             (clk_74a),
+    .clk                 (clk_sys),
+
+    .bridge_endian_little(bridge_endian_little),
+    .bridge_addr         (bridge_addr),
+    .bridge_rd           (bridge_rd),
+    .bridge_rd_data      (ss_bridge_rd),
+    .bridge_wr           (bridge_wr),
+    .bridge_wr_data      (bridge_wr_data),
+
+    .savestate_start     (savestate_start),
+    .savestate_start_ack (savestate_start_ack),
+    .savestate_start_busy(savestate_start_busy),
+    .savestate_start_ok  (savestate_start_ok),
+    .savestate_start_err (savestate_start_err),
+    .savestate_load      (savestate_load),
+    .savestate_load_ack  (savestate_load_ack),
+    .savestate_load_busy (savestate_load_busy),
+    .savestate_load_ok   (savestate_load_ok),
+    .savestate_load_err  (savestate_load_err),
+
+    .reset_n             (reset_n_sys),
+    .host_rst            (host_rst),
+    .board_loaded        (rom_loaded & cfg_valid),
+
+    .ss_save             (ss_save),
+    .ss_go               (ss_go),
+    .ss_status           (ss_status),
+    .ss_loading          (ss_loading),
+    .ss_addr             (ss_addr),
+    .ss_rd               (ss_rd),
+    .ss_do               (ss_do),
+    .ss_wr               (ss_wr),
+    .ss_di               (ss_di),
+
+    .game_rst            (game_rst),
+    .abort_rst           (ss_abort),
+    .pause_lift          (ss_pause_lift),
+    .load_blank          (ss_load_blank)
 );
 
 // ================================================================= EEPROM
@@ -1226,10 +1290,12 @@ pocket_diag u_diag (
     .r_out  (dr), .g_out (dg), .b_out (db)
 );
 
-// Black behind the Pocket's menu: the game is paused under it.
-wire [7:0] mr = inmenu_sys ? 8'd0 : dr;
-wire [7:0] mg = inmenu_sys ? 8'd0 : dg;
-wire [7:0] mb = inmenu_sys ? 8'd0 : db;
+// Black behind the Pocket's menu, where the game is paused, and while a save
+// state fills the board.
+wire       dark = inmenu_sys | ss_load_blank;
+wire [7:0] mr = dark ? 8'd0 : dr;
+wire [7:0] mg = dark ? 8'd0 : dg;
+wire [7:0] mb = dark ? 8'd0 : db;
 
 // ============================================================= Analogizer
 //
@@ -1304,15 +1370,17 @@ pocket_video u_video (
 //
 // The board's mono mix to both channels. sound_i2s (agg23, MIT) generates
 // MCLK/SCLK/LRCK from clk_74a as Analogue's example does and moves each new
-// sample across from the board clock through a small dcfifo.
+// sample across from the board clock through a small dcfifo. Silent where the
+// picture is dark: a save made under the menu runs the game to its point.
+wire signed [15:0] snd_out = dark ? 16'sd0 : snd;
 sound_i2s #(
     .CHANNEL_WIDTH(16),
     .SIGNED_INPUT (1)
 ) u_i2s (
     .clk_74a   (clk_74a),
     .clk_audio (clk_sys),
-    .audio_l   (snd),
-    .audio_r   (snd),
+    .audio_l   (snd_out),
+    .audio_r   (snd_out),
     .audio_mclk(audio_mclk),
     .audio_lrck(audio_lrck),
     .audio_dac (audio_dac)

@@ -11,7 +11,7 @@ lint_off -file "*/pocket/lint/altera_stubs.v"
 lint_off -file "*/rtl/*"
 // core_top.v carries Analogue's full pin list and command-bridge status set;
 // most of it is unused by this core by design (cart, link, IR, pads 3-4,
-// analog sticks, RTC, savestates, PSRAM, SRAM). Initial values on registers
+// analog sticks, RTC, PSRAM, SRAM). Initial values on registers
 // are FPGA power-up values, deliberately.
 lint_off -rule UNUSEDSIGNAL -file "*/pocket/src/fpga/core/core_top.v"
 lint_off -rule PROCASSINIT  -file "*/pocket/src/fpga/core/*"
@@ -30,6 +30,8 @@ lint_off -rule PINMISSING -file "*/pocket/src/fpga/core/core_top.v" -match "*sdr
 // pocket_nvram (Mille Miglia's) takes the save's 16-bit words by their word
 // address: the loader's byte-address bit 0 is always 0.
 lint_off -rule UNUSEDSIGNAL -file "*/pocket/src/fpga/core/pocket_nvram.sv" -match "*ld_addr*"
+// pocket_state the save state's, the same way.
+lint_off -rule UNUSEDSIGNAL -file "*/pocket/src/fpga/core/pocket_state.sv" -match "*ld_addr*"
 // RndMnkIII's Analogizer module, vendored (pocket/src/fpga/analogizer/), and
 // the lint's copy of its scandoubler: their style is their own.
 lint_off -file "*/pocket/src/fpga/analogizer/*" -match "*"

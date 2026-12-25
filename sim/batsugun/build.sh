@@ -10,6 +10,9 @@
 # (tools/patches/fx68k-state.patch): Verilator wants the nanocode struct
 # packed, so a copy with that one change goes into build/fx68k/, and
 # --noassert because the ALU's `unique case` is not full in every state.
+# The shell's pocket_state, the Pocket's side of the save states, is built as
+# a model of its own (Vbridge) for tb_batsugun's bridge trials: with
+# sim/batsugun/dcfifo.sv in place of Intel's.
 set -euo pipefail
 test -d third_party/fx68k || { echo "run tools/bootstrap.sh first"; exit 1; }
 J=rtl/jtframe
@@ -40,11 +43,16 @@ if [ "${1:-}" = "--anz" ]; then
     build/tmp/scandoubler_sim.v build/tmp/serlatch_gc_sim.v build/tmp/yc_out_sim.sv)
 fi
 mkdir -p "$obj"
+pstate=${POCKET_STATE:-pocket/src/fpga/core/pocket_state.sv}
+verilator --cc --build -j 0 -O3 --x-assign fast --x-initial 0 -Wno-fatal -Wno-lint -Wno-style \
+  --prefix Vbridge --top-module pocket_state --Mdir "$obj/bridge" -CFLAGS -O2 \
+  "$pstate" third_party/pocket-utils/ip/data_loader.sv sim/batsugun/dcfifo.sv \
+  pocket/src/fpga/apf/common.v > "$obj/bridge.log" 2>&1 || { cat "$obj/bridge.log"; exit 1; }
 verilator --cc --exe --build -j 0 -O3 --x-assign fast --x-initial 0 --noassert \
   --savable -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD \
   -DJTFRAME_BUTTONS=3 -DJTFRAME_MCLK=48000000 \
   --top-module tb_batsugun --Mdir "$obj" -o tb_batsugun \
-  -CFLAGS "-O2 -std=c++17" ${anz[@]+"${anz[@]}"} "$@" \
+  -CFLAGS "-O2 -std=c++17 -I$PWD/$obj/bridge" -LDFLAGS "$PWD/$obj/bridge/Vbridge__ALL.a" ${anz[@]+"${anz[@]}"} "$@" \
   sim/batsugun/tb_batsugun.sv \
   rtl/board/*.sv rtl/video/*.sv rtl/sound/*.sv rtl/sound/*.v rtl/sound/v25_compact/*.sv \
   $J/ram/*.v $J/sdram/jtframe_rom_1slot.v $J/sdram/jtframe_rom_2slots.v \
