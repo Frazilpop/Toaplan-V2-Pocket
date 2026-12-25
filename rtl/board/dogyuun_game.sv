@@ -306,19 +306,20 @@ wire        tp026 = cfg_board == BOARD_TP026;
 // when the Volume setting is Original. In play, MAME's mix measures Knuckle
 // Bash at -11.4 LUFS and Dogyuun -12.3 (both clipping), Batsugun -13.5 with
 // its first shot and -11.3 powered up, Grind Stormer and V-V -16.9, FixEight
-// -22; Balanced, the setting's default, brings each to about -17 LUFS, Grind
-// Stormer's and V-V's own level, so none goes above its own peak. Batsugun's
-// is set between its two. Registered: the board and the setting stand still
-// in play, and the table into the mixer's multiply in one clock was the
-// core's worst path (21 Dec, -0.132 ns at slow 0C).
+// -22; Balanced, the setting's default, brings each to about -20 LUFS: level
+// with each other, and all of them 3 dB under Grind Stormer's and V-V's own
+// level, where the core stood out as loud beside the Pocket's other cores.
+// Batsugun's is set between its two. Registered: the board and the setting
+// stand still in play, and the table into the mixer's multiply in one clock
+// was the core's worst path (21 Dec, -0.132 ns at slow 0C).
 reg  [8:0]  snd_level = 9'd256;
 always @(posedge clk)
     snd_level <= !snd_balanced            ? 9'd256 :
-                 cfg_board == BOARD_TP030 ? 9'd150 :   // -4.6 dB
-                 cfg_board == BOARD_TP022 ? 9'd149 :   // -4.7 dB
-                 cfg_board == BOARD_TP023 ? 9'd133 :   // -5.7 dB
-                 cfg_board == BOARD_TP026 ? 9'd455 :   // +5.0 dB
-                                            9'd256;
+                 cfg_board == BOARD_TP030 ? 9'd106 :   // -7.7 dB
+                 cfg_board == BOARD_TP022 ? 9'd105 :   // -7.7 dB
+                 cfg_board == BOARD_TP023 ? 9'd94  :   // -8.7 dB
+                 cfg_board == BOARD_TP026 ? 9'd322 :   // +2.0 dB
+                                            9'd181;    // -3.0 dB
 wire        loader_eeprom_we;
 wire [6:0]  loader_eeprom_addr;
 wire [7:0]  loader_eeprom_data;
