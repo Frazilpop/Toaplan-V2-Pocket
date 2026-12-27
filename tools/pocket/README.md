@@ -157,8 +157,32 @@ The harness's other options are listed at the top of
 V25's bus (`--v25-trace`), FixEight's EEPROM in and out (`--nv-in`,
 `--nv-out`), the Volume setting at Balanced (`--balanced`; without it the
 board's own mix, so that the sound compares with MAME's), checkpoints
-(`--save`, `--restore`) and the whole image streamed through the loader
-(`--stream`).
+(`--save`, `--restore`), save states (`--state-save`, `--state-load`,
+`--trials`) and the whole image streamed through the loader (`--stream`).
+
+### Save states
+
+```sh
+tools/pocket/state_test.sh batsugun 1800 --resave
+tools/pocket/state_trials.sh batsugun build/state/batsugun-1800/state.sta round refuse bround
+```
+
+`state_test.sh` saves a state at the given frame and plays on; a fresh run
+loads the file at its frame 30 and plays on too. `compare_state.py` then sets
+the two side by side from the clock each lets go: the 68000's bus, the V25's
+bus, the OKI's output and the picture have to be the same for all 300 frames
+(`--after N` changes how many), and the YM2151's output from each channel's
+second note, as a note held across the load starts again. `--resave` also
+reads the state back out of the loaded board and checks it is the file it was
+given, bar the frame number.
+
+`state_trials.sh` takes a state made that way and tries saves, loads and
+resets at many moments, each in a copy of the running board. `round` loads
+each save again somewhere else. `refuse` offers it a file with each part of
+its header wrong in turn, and any other games' files listed in `REFUSE=`. The
+ones that start with `b` (`bround`, `bwake`, `brefuse` etc) go through the
+Pocket's side of it as well (`pocket_state.sv`), with a model of the Pocket's
+bridge. The top of the script lists them all.
 
 The other benches:
 

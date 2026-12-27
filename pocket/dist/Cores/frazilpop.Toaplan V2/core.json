@@ -10,8 +10,8 @@
             "description": "Toaplan Version 2 arcade board – Batsugun, Dogyuun and more.",
             "author": "frazilpop",
             "url": "https://github.com/Frazilpop/Toaplan-V2-Pocket",
-            "version": "1.0.4",
-            "date_release": "2026-12-22"
+            "version": "1.1.0",
+            "date_release": "2026-12-27"
         },
         "framework": {
             "target_product": "Analogue Pocket",

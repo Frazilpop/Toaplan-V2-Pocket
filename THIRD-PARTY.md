@@ -19,19 +19,30 @@ These land in `third_party/`, pinned in `deps.lock`, and are never committed.
 
 ### fx68k – GPL-3.0-only
 `deps.lock` pins `jtfpga/fx68k`, which is ijor's code repackaged for jtframe –
-`hdl/fx68k.sv` is identical apart from line endings. Synthesis takes `hdl/`,
-simulation takes its `hdl/verilator/` variant. The bootstrap symlinks
-`microrom.mem` and `nanorom.mem` into the repo root, where fx68k loads them
-from.
+`hdl/fx68k.sv` is identical apart from line endings. One local patch,
+`tools/patches/fx68k-state.patch` (the same one as the Cave 68000 core's,
+which began with Great 1000 Miles Rally's), is applied by the bootstrap: ports
+for save states, which stop the 68000 at an instruction boundary and read and
+load its status register and internal state (the board saves and restores the
+other registers by running code on it). Synthesis and simulation both take the
+patched `hdl/`; the simulation compiles a copy with the nanocode struct
+packed, which Verilator needs. The bootstrap symlinks `microrom.mem` and
+`nanorom.mem` into the repo root, where fx68k loads them from.
 
 ### jt6295 – GPL-3.0-or-later
-Used as it is. The or-later clause is in each `hdl/` file header, and the
-header counts, not `LICENSE` – re-read it after every `bootstrap.sh --update`.
+One local patch, `tools/patches/jt6295-state.patch` (from Great 1000 Miles
+Rally's core), is applied by the bootstrap: a scan chain through the chip's
+state, for save states. The or-later clause is in each `hdl/` file header, and
+the header counts, not `LICENSE` – re-read it after every
+`bootstrap.sh --update`.
 
 ### IKAOPM – BSD-2-Clause
-© 2022 Raki. The YM2151, used as it is behind upstream's adapter
-(`rtl/sound/dogyuun_opm.v`). The licence asks for its notice to go with the
-bitstream, so it is in `licences.txt`.
+© 2022 Raki. The YM2151, behind upstream's adapter
+(`rtl/sound/dogyuun_opm.v`). One local patch,
+`tools/patches/IKAOPM-state.patch`, is applied by the bootstrap: for save
+states, a scan chain through what runs beside the chip's registers (its
+timing, timers, envelope clock, LFO and noise). The licence asks for its
+notice to go with the bitstream, so it is in `licences.txt`.
 
 ### analogue-pocket-utils – MIT
 © 2022 Adam Gastineau. `data_loader.sv`, `sound_i2s.sv` and `sync_fifo.sv`
@@ -83,7 +94,9 @@ full text, as it asks.
 `rtl/jtframe/` is the handful of jtframe files the board and its SDRAM
 controller use, as upstream vendored them: the dual-port RAMs, the ROM
 request slots and caches, and `jtframe_sdram64`, the SDRAM controller, by
-Jose Tejada (jotego). jtframe's `LICENSE` is beside them.
+Jose Tejada (jotego). The ROM request slots are changed in two ways: a `clr`
+input empties their caches when a save state is loaded, and a request already
+made is seen out through a reset. jtframe's `LICENSE` is beside them.
 `sim/batsugun/sdram.cpp` and `sdram.h`, the harness's SDRAM model, are
 jtframe's Verilator model, from the same vendored jtframe.
 

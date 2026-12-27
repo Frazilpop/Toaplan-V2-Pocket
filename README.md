@@ -95,13 +95,22 @@ third players are the Dock's controllers 2 and 3.
 The Pocket's own menu has the usual **Display Mode** and **Controls** entries. Under **Core
 Settings** there are seven options:
 
-- **Test Mode** – the arcade board's own test mode, with its input and sound checks. Turning it on restarts the game in test mode, and turning it off restarts it as normal. Batsugun, Dogyuun, Knuckle Bash and Grind Stormer take their settings (difficulty, lives etc) from switches on the board, which the core keeps at their defaults. FixEight keeps its settings in memory on the board instead: there Test Mode presses the board's test button, and L presses it again to step through the test screens to the menu where you set them. FixEight's settings are saved on the SD card.
+- **Test Mode** – the arcade board's own test mode, with its input and sound checks. Turning it on restarts the game in test mode, and turning it off restarts it as normal. 
 - **Reset Game**
 - **Screen Rotation** – Upright, Tate (left) or Tate (right). Tate shows the vertical games full size with the Pocket on its side. Knuckle Bash is a horizontal game and isn't turned.
 - **Rapid Shot** – which button fires the rapid shot: R (default), X, both R and X, or Off
 - **Volume** – Balanced (default) ensures each game plays at around the same volume. Original uses the arcade board's own level, which means some games are louder than others.
-- **Underscan (Docked)** – adds a thin black border so that when outputting on a CRT with overscan (using Analogue DAC and Dock) the HUD is contained within screen's edges. This only applies to Knuckle Bash, as the vertical games don't need it. Off by default.
+- **Underscan (Docked)** – adds a thin black border so that when outputting on a CRT with overscan (using Analogue DAC and Dock) the HUD is contained within the screen's edges. This only applies to Knuckle Bash, as the vertical games don't need it. Off by default.
 - **Diagnostic overlay** – probably best to ignore this
+
+## Memories and Sleep
+
+This core supports **Memories** (save states) and **Sleep**. Save a Memory
+from the Pocket's menu or with a quick save, and load it to carry on from that
+exact moment.
+
+- A Memory belongs to the game it was saved in. Loading another game's Memory, even a different version of the same game, is refused.
+- A FixEight Memory also brings back the game's saved settings and scores as they were when it was made, so anything you've changed in Test Mode since will be lost when you load it.
 
 ## Analogizer
 
@@ -125,7 +134,7 @@ Please note: The core screen rotation settings can only be used to rotate the An
 
 - The core recreates Toaplan's Version 2 board with the V25 in hardware logic, built on [TheJesusFish's Dogyuun MiSTer core](https://github.com/TheJesusFish/Arcade-Dogyuun_MiSTer) with a Pocket shell. One bitstream plays every game; the ROM file decides which.
 - It's been checked against MAME in simulation – the main processor's moves matching MAME's but for a few loops that wait on the screen, every write of the sound processor identical, MAME's pictures redrawn pixel for pixel, and the music played from the same sound chip writes in the same order.
-- To build it yourself: `tools/bootstrap.sh`, then `sh pocket/build.sh` (Quartus Prime Lite 21.1 in Docker on Colima, with the repository under your home folder; about half an hour). The finished SD card layout can be found in `pocket/dist/`.
+- To build it yourself: `tools/bootstrap.sh`, then `sh pocket/build.sh` (Quartus Prime Lite 21.1 in Docker on Colima, with the repository under your home folder; about 15 minutes). The finished SD card layout can be found in `pocket/dist/`.
 
 ## Credits and licence
 
